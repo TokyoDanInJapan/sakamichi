@@ -564,6 +564,10 @@ body[data-chrome="off"] .panel-toggle{opacity:0;pointer-events:none}
      this one outline (18 of 720 px in, 82 along the cut corners), and it is taken a
      pixel and a half inside so that no black shows. */
   clip-path:polygon(2.71% 2.71%,88.54% 2.71%,97.29% 11.46%,97.29% 97.29%,11.46% 97.29%,2.71% 88.54%);
+  /* Turned by nothing, but turned: Firefox does not hide a clipped face from behind
+     unless it has a transform of its own, and the face behind is mirrored, so it
+     filled in the cut corners of the one in front. */
+  transform:rotateY(0deg);
   backface-visibility:hidden;
 }
 .beer-face.back{transform:rotateY(180deg)}
