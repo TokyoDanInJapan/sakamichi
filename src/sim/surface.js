@@ -559,8 +559,20 @@ function spillOverRim(dt){
     const drain = Math.min(excess,
       WEIR * Math.sqrt(2 * g) * Math.pow(excess, 1.5) * bore * dt / Math.max(1e-6, A[i]));
     hArr[i] += drain;
+    /* Most of it is not thrown but goes over the lip and down the outside */
+    {
+      const a = Math.asin(clamp(colU(i), -1, 1));
+      wetLip((Math.random() < 0.75 ? a : Math.PI - a) + rand(-0.5, 0.5), drain / G.scale / N * 100);
+    }
+    /* and a hard slosh leaves in one piece */
+    if (excess > 7 * G.scale && strandWait <= 0){
+      strandWait = rand(0.08, 0.2);
+      const a = Math.asin(clamp(colU(i), -1, 1));
+      throwStrand((Math.random() < 0.7 ? a : Math.PI - a) + rand(-0.5, 0.5),
+                  Math.sqrt(2 * g * excess) * rand(0.7, 1), rand(30, 80) * G.scale);
+    }
 
-    if (excess > 1.2 && Math.random() < chance(clamp(excess * 0.07, 0.05, 0.8), dt)){
+    if (excess > 1.2 && Math.random() < chance(clamp(excess * 0.05, 0.04, 0.5), dt)){
       const x = colX(i);
       /* The drop leaves with the beer's sideways speed at the lip and the upward
          speed needed to get that far above it. */
@@ -675,7 +687,7 @@ function updateLevel(dt){
 const glassIdle = () => glassAway;
 function idleGlass(dt){
   if (poured) level = targetLevel(); else updateLevel(dt);
-  drops.length = 0; mist.length = 0;
+  drops.length = 0; mist.length = 0; clearFlying();
   stopPour();
   laceLast = null; laceAcc = 0; ribbonOwed = 0; tiltSwing = 0;
   ptr.lx = ptr.x; ptr.ly = ptr.y; ptr.vx = ptr.vy = 0;
@@ -764,5 +776,6 @@ function remesh(moved, maxCols = Infinity, maxFoam = Infinity){
   if (moved){
     bubbles.length = 0; foam.length = 0; drops.length = 0; mist.length = 0; drips.length = 0;
     dew.length = 0; lace.length = 0; puddles.length = 0;
+    clearSpills();
   }
 }
