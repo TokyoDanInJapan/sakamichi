@@ -251,7 +251,7 @@ h1 .thin{
 /* ------------------------------------------------------------------ *
  * Control panel
  * ------------------------------------------------------------------ */
-/* The two corner buttons share one row so they never overlap. */
+/* The corner buttons share one row so they never overlap. */
 .corner{
   position:fixed;right:clamp(16px,2.4vw,28px);
   bottom:max(clamp(16px,2.4vw,28px),env(safe-area-inset-bottom));
@@ -419,6 +419,10 @@ body[data-sheet] .corner{opacity:0;visibility:hidden}
   box-shadow:var(--shadow);cursor:pointer;
 }
 .panel-toggle svg{display:block}
+/* Light and Dark are one control: the pair is joined, and the lit half is the mode */
+.modes{display:flex}
+.modes .panel-toggle:first-child{border-radius:2px 0 0 2px;border-right:0}
+.modes .panel-toggle:last-child{border-radius:0 2px 2px 0;border-left:0}
 .panel-toggle[aria-pressed="true"]{
   background:var(--btn-bg);color:var(--btn-fg);border-color:var(--btn-bg);
 }
@@ -539,6 +543,10 @@ body[data-chrome="off"] .panel-toggle{opacity:0;pointer-events:none}
   top:calc((var(--band-top) + var(--band-bot)) / 2);
   width:min(clamp(188px,24vw,362px),calc(var(--band-bot) - var(--band-top) - 16px));
   perspective:1100px;
+  /* Out here and not on the faces, whose outline would cut it off, nor on the turn
+     between, which a filter would flatten. The close one draws the edge of a white
+     line against a pale wall. */
+  filter:drop-shadow(0 1px 2px rgba(0,0,0,.34)) drop-shadow(0 14px 14px rgba(0,0,0,.30));
 }
 .beer-turn{
   display:block;position:relative;width:100%;aspect-ratio:1;
@@ -551,8 +559,15 @@ body[data-chrome="off"] .panel-toggle{opacity:0;pointer-events:none}
 .beer-face{
   position:absolute;inset:0;
   width:100%;height:100%;display:block;object-fit:contain;
-  border-radius:3px;
-  box-shadow:0 24px 50px -28px rgba(0,0,0,.9);
+  /* The label ends at the outside of its white line, which has two corners cut off.
+     The art has black beyond it, to the edge of a square. Every label is drawn to
+     this one outline (18 of 720 px in, 82 along the cut corners), and it is taken a
+     pixel and a half inside so that no black shows. */
+  clip-path:polygon(2.71% 2.71%,88.54% 2.71%,97.29% 11.46%,97.29% 97.29%,11.46% 97.29%,2.71% 88.54%);
+  /* Turned by nothing, but turned: Firefox does not hide a clipped face from behind
+     unless it has a transform of its own, and the face behind is mirrored, so it
+     filled in the cut corners of the one in front. */
+  transform:rotateY(0deg);
   backface-visibility:hidden;
 }
 .beer-face.back{transform:rotateY(180deg)}
