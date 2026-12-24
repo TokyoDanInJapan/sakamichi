@@ -211,6 +211,11 @@ is drawn by `src/splash.js` for both renderers. Marks and dried trails sit on a
 layer that is repainted a few times a second, because painting them every frame
 halved the frame rate on a slow phone.
 
+**Foam over the rim.** A pint standing still keeps a clean rim, with its head a
+little proud of it. Foam runs down the outside only after a hard pour or a
+slosh (`src/sim/weep.js`). The **Weep** slider sets how much, and only at the
+very top of its range does the head slump over the rim by itself.
+
 **Camera.** One camera draws the whole scene. The rim and the base keep the
 openness of the reference photograph (`RIM_OPEN` and `BASE_OPEN`). The eye
 level and lens follow from where the layout puts the glass, so a phone and a

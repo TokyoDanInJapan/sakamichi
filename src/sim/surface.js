@@ -185,8 +185,8 @@ function backY(x){ const p = surfaceAndDy(x); return p[0] - p[1]; }
    taller one reads as a bubble blown over the glass. So the plane is the rim's
    ellipse, with a low mound over it that holds its height across and turns
    down only at the walls. */
-const HEAD_LIFT = 0.55;                 /* of a rim's depth, over the middle */
-const HEAD_MOUND = 6;                   /* how square its shoulders are: the power of |u| */
+const HEAD_LIFT = 0.80;                 /* of a rim's depth, over the middle */
+const HEAD_MOUND = 2.6;                 /* how square its shoulders are: the power of |u| */
 /* The shader's copy (GLSL_HEAD in shader/render.js) is written from
    HEAD_LIFT and HEAD_MOUND. */
 function headCapY(u, extra){
@@ -625,15 +625,22 @@ function spillOverRim(dt){
        does not change it. */
     if (fy < rimY - f.r * 0.4 && Math.abs(f.x - G.cx) > hwRim * 0.62
         && Math.random() < dt * 2.4){
-      foamLost += f.r * f.r * Math.PI;
-      spillFoam(f.x, f.r);
       /* Some is thrown instead of hanging on, leaving by the same two sides. This
          needs the beer itself coming up to the lip, since foam proud of a brimful
          glass creeps down and is not flung. On a flat chance an untouched glass
          would drop beads on the counter with its beer far down the bore. */
       const lipReach = 30 * G.scale;
-      const surge = clamp((rimY - beer + lipReach) / lipReach, 0, 1);
-      if (surge > 0 && Math.random() < 0.55 * surge){
+      /* and it needs the beer to be up, not only high: under a shallow head it stands
+         that near the lip when it is still */
+      const heave = clamp((restSurfaceY() - sp[0]) / (8 * G.scale), 0, 1);
+      const surge = clamp((rimY - beer + lipReach) / lipReach, 0, 1) * heave;
+      /* and with no surge under it a proud head keeps its foam, unless it is set to
+         slump over the lip by itself */
+      const goes = Math.max(surge, slumps());
+      if (Math.random() >= goes) continue;
+      foamLost += f.r * f.r * Math.PI;
+      spillFoam(f.x, f.r);
+      if (surge > 0 && Math.random() < 0.55 * surge / goes){
         const base = Math.asin(clamp((f.x - G.cx) / hwRim, -1, 1));
         const th = (Math.random() < 0.5 ? base : Math.PI - base) + rand(-0.9, 0.9);
         const deep = Math.cos(th), across = Math.sin(th);

@@ -81,9 +81,14 @@ const ease = s => (s = clamp(s, 0, 1), s * s * (3 - 2 * s));
 const weepOver = () => ease(creep / WEEP_OVER);
 /* and how far down the outside it has run, which starts once it is over */
 const weepRun = () => ease((creep - WEEP_OVER) / (1 - WEEP_OVER));
+/* A pint standing still has none: its head stands proud of the lip, held by its own
+   skin, and the rim shows clean all round. Foam comes over when something sends it
+   (a hard pour, a slosh) and runs from there. Only with the slider at the very top
+   does it slump over by itself, which is past where any beer is set. */
+const slumps = () => clamp((weepAmount() - 1.85) / 0.15, 0, 1);
 function collarWant(){
   const band = headBand();
-  if (band < 1 || weepAmount() <= 0.001) return 0;
+  if (band < 1 || slumps() <= 0) return 0;
   /* The weep is what the head sheds once the glass is full to the lip. None
      while the head's top is at or below the lip, all once it stands BRIM_LIFT
      (surface.js) of the glass height proud.
@@ -92,7 +97,7 @@ function collarWant(){
      below the fill line. It is measured at the rest level, not the live surface,
      so waves do not lengthen and shorten the weep. */
   const over = G.inTop - (restSurfaceY() - band);
-  return clamp(over / Math.max(1, G.inH * BRIM_LIFT), 0, 1);
+  return clamp(over / Math.max(1, G.inH * BRIM_LIFT), 0, 1) * slumps();
 }
 /* Several uneven tongues across the glass, as foam hangs in lobes a finger
    wide. Three waves round the rim make them, rolled once when a weep starts and
@@ -104,44 +109,84 @@ let drapeP = [0, 2.1, 4.2];         /* and where round the glass they sit */
 let drapeG = [0.400, 0.200, 0.133]; /* how deep each hangs */
 let drapeB = 0.42;                  /* and how much of it is level hem */
 function rollDrape(){
+  /* the middle wave is the deepest, so a tongue is a couple of fingers wide */
   drapeF = [rand(1.5, 2.4), rand(3.4, 4.8), rand(6.2, 8.6)];
   drapeP = [Math.random() * TAU, Math.random() * TAU, Math.random() * TAU];
-  drapeG = [rand(0.30, 0.50), rand(0.14, 0.26), rand(0.08, 0.18)];
-  drapeB = rand(0.34, 0.50);
+  drapeG = [rand(0.18, 0.30), rand(0.26, 0.40), rand(0.06, 0.14)];
+  /* The level part is set so that the highest crest on the near side just hangs
+     its whole depth. Rolled like the rest, one glass in three had no tongue at
+     all and its ribbons ran from bare glass. */
+  drapeB = 0;
+  let most = -9;
+  for (let th = -1.3; th <= 1.3; th += 0.05){
+    let v = -DRAPE_SHY * (1 - Math.min(1, Math.abs(Math.cos(th)) * DRAPE_SIDES));
+    for (let i = 0; i < 3; i++) v += drapeG[i] * Math.sin(th * drapeF[i] + drapeP[i]);
+    most = Math.max(most, v);
+  }
+  drapeB = DRAPE_CUT + 1 / DRAPE_FULL - most;
 }
-/* The least a tongue hangs, and how sharply it closes off towards the sides.
-   The shader's drape() is written from these. */
-const DRAPE_LEAST = 0.06, DRAPE_SIDES = 3.4;
+/* Foam does not come over a lip all the way round. It slumps over at the two or
+   three places the head stood highest and hangs there in tongues, and between
+   them the lip is bare glass. A collar right round hid the rim, and the rim is
+   most of what says there is a glass. So the waves are cut off at DRAPE_CUT and
+   only their crests hang. DRAPE_FULL is how soon a crest reaches its whole
+   depth, DRAPE_EASE rounds the turn at the lip, and DRAPE_SIDES and DRAPE_SHY
+   keep the tongues off the two sides, where the glass turns away and a tongue
+   is edge on: there it has only the silhouette for an edge, and hangs square.
+   The shader's drape() is written from these.
+
+   The answer is signed. From 0 to 1 it is a tongue's share of the full depth.
+   Below 0 the lip is bare, and the hem is lifted that share of collarLift above
+   the lip so that it clears the ring of the rim. */
+const DRAPE_CUT = 0.58, DRAPE_FULL = 2.2, DRAPE_EASE = 0.10, DRAPE_SIDES = 1.3, DRAPE_SHY = 1.5, DRAPE_BARE = 6;
 function collarDrape(th){
   let v = drapeB;
   for (let i = 0; i < 3; i++) v += drapeG[i] * Math.sin(th * drapeF[i] + drapeP[i]);
-  /* Closed off at the sides, where the collar is edge on with no depth to show.
-     Left open it hangs off the silhouette as square tabs. */
-  const edge = Math.cos(th);
-  return clamp(v, DRAPE_LEAST, 1) * Math.min(1, Math.abs(edge) * DRAPE_SIDES);
+  const t = v - DRAPE_CUT - DRAPE_SHY * (1 - Math.min(1, Math.abs(Math.cos(th)) * DRAPE_SIDES));
+  const r = Math.hypot(t, DRAPE_EASE);
+  /* Round at the bottom and steep at the lip, as a thing that hangs by its own
+     weight is. Straight up from the wave, a tongue was a triangle: a napkin. */
+  const x = 1 - Math.min(1, 0.5 * (r + t) * DRAPE_FULL);
+  return 1 - x * x - Math.min(1, 0.5 * (r - t) * DRAPE_BARE);
+}
+/* A tongue's share of the reach the weep has. The whole of it hung a bib half
+   way down the head. */
+const DRAPE_DEEP = 0.7;
+/* How far the hem lifts where the lip is bare: the ring's own depth and a little */
+const collarLift = () => G.topHalf * G.ryTop * (1 - RIM_INNER) + 6 * G.scale;
+/* and how far below the lip the hem is at an angle, in pixels (above it, if less
+   than nought). The shader's hemH is this. */
+function collarDrop(th){
+  const d = collarDrape(th);
+  return d > 0 ? d * (weepHem + weepDrape) * DRAPE_DEEP : d * collarLift();
 }
 
-/* Where the ribbon lies across the glass at a fraction of the way down, and how
-   wide: widest at the lip, thin down the middle, swelling into the bead. */
-/* Its shape: the shoulder's share of the width at the foot and how much more
-   it has at the lip, how fast it thins, and where the bead starts and how far
-   it swells. The shader's ribbonHalf is written from these. */
-const RIBBON_TAIL = 0.45, RIBBON_TAPER = 0.75, RIBBON_TAPER_POW = 1.5,
-      RIBBON_BEAD_FROM = 0.70, RIBBON_BEAD_OVER = 0.30;
+/* How wide a run is at a fraction t of the way down: much the same all the way, a
+   little fuller at the foot, and uneven. It is one streak of beer with foam in it,
+   thick in places and nearly clear in others (FS_WEEP, and paintRibbons on the
+   canvas), so the outline says little. Drawn as funnel, stem and bead in one flat
+   white it was icing. The shader's ribbonHalf is written from these. */
+const RIBBON_FILM = 0.66, RIBBON_FOOT = 0.60, RIBBON_BEAD_LONG = 7.0;
 function ribbonHalf(d, t){
-  /* the shoulder it comes over the lip on, drawn thin as it is pulled out */
-  const tail = d.w * (RIBBON_TAIL + RIBBON_TAPER * Math.pow(1 - t, RIBBON_TAPER_POW));
-  const bead = d.r * clamp((t - RIBBON_BEAD_FROM) / RIBBON_BEAD_OVER, 0, 1);
-  return Math.max(tail, bead);
+  const len = Math.max(1, d.h - d.top), s = t * len / G.scale;
+  const film = d.w * RIBBON_FILM * (1 + 0.18 * Math.sin(s / 17 + d.wob * 3) + 0.10 * Math.sin(s / 7.3 + d.wob * 7));
+  const foot = d.r * RIBBON_FOOT * ease(1 - (1 - t) * len / Math.max(1, d.r * RIBBON_BEAD_LONG));
+  return Math.hypot(film, foot);
+}
+/* How far it has wandered to one side by there. By the distance down the glass, not
+   the share of the ribbon, or the whole of it squirms as it grows. */
+function ribbonSway(d, t){
+  const s = t * (d.h - d.top) / G.scale;
+  return (Math.sin(s / 38 + d.wob) + 0.35 * Math.sin(s / 14 + d.wob * 4)) * d.wobA * Math.min(1, s / 30);
 }
 
 /* Foam arriving beside a running ribbon feeds it instead of starting another,
    so a glass sheds a few thick ribbons, not a fringe of identical ones. */
 function spillFoam(x, r){
   if (weepAmount() <= 0.001) return;      /* turned right down, nothing runs */
-  /* Nothing runs before the collar has come over the lip. A ribbon is the
-     collar's tail, and one started early would hang with nothing at its top. */
-  if (weepOver() < 0.999) return;
+  /* Where the head slumps over, nothing runs before it has: a ribbon is then the
+     tongue's tail, and one started early would hang with nothing at its top. */
+  if (slumps() > 0 && weepOver() < 0.999) return;
   const rimY = G.inTop;
   const hwRim = Math.max(1, innerHalfAt(rimY));
   /* Which side it runs down. A column knows only how far across the glass it
@@ -156,9 +201,18 @@ function spillFoam(x, r){
 
 function addRibbon(th, r){
   const lip = G.top + G.topHalf * G.ryTop;
-  /* The lip is the plane of the rim ellipse, well below where the inside of the
-     glass begins. Hung from the inner top, ribbons would land a rim's depth
-     above the rim. */
+  /* A ribbon is drawn out of a tongue, so on the near side it starts under the
+     nearest one that hangs. Left where it was asked for it would run from bare
+     glass. */
+  if (Math.cos(th) > 0 && collar > 0.05){
+    let best = -9, at = th;
+    for (let c = -1.3; c <= 1.3; c += 0.05){
+      /* the deepest part of a tongue, and the nearer tongue of two */
+      const v = collarDrape(c) - Math.abs(c - th) * 0.25;
+      if (v > best){ best = v; at = c; }
+    }
+    th = at;
+  }
   for (const d of drips){
     if (d.pool <= 0 && Math.abs(d.th - th) < 0.40){
       d.w = Math.min(d.w + r * 0.13, 10 * G.scale);
@@ -175,17 +229,25 @@ function addRibbon(th, r){
     top: lip - 0.5 * G.scale,
     h: lip + rand(8, 18),
     w: clamp(3 * G.scale + r * 0.25, 3.4 * G.scale, 10 * G.scale),
-    r: clamp(r * 0.7, 2.4 * G.scale, 8 * G.scale),
+    r: clamp(r * 0.5, 2.0 * G.scale, 5.5 * G.scale),
     /* No two run alike: some foam is stiffer, and none runs dead straight, as a
        trail wanders across what it runs on */
     slow: rand(0.55, 1.5),
-    wob: Math.random() * TAU, wobA: rand(0.8, 2.4) * G.scale,
+    wob: Math.random() * TAU, wobA: rand(1.2, 4.0) * G.scale,
     vy: 0, pool: 0, life: rand(11, 22)
   });
 }
 
 /* The weep's own step, run at the end of updateDrops */
+let pourRan = false;
 function updateWeep(dt){
+  /* A pour that knocks the head up past the lip may send one run down the glass */
+  if (!poured) pourRan = false;
+  else if (!pourRan){
+    pourRan = true;
+    if (headNow > 1.03 && weepAmount() > 0.001 && Math.random() < 0.5)
+      addRibbon(rand(-1.1, 1.1), rand(5, 9) * G.scale);
+  }
   /* The strength follows the pour at once and the creep takes about four seconds
      from lip to target.
 
