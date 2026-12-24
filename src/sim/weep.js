@@ -22,7 +22,7 @@ const weepAmount = () => clamp(cfg.weep / 100, 0, 2);
    white. */
 const weepAlpha = () => clamp(cfg.weepAlpha / 100, 0, 1);
 
-const weepDeep = () => (G.topHalf * 2) * 0.18 * weepAmount();
+const weepDeep = () => (G.topHalf * 2) * 0.12 * weepAmount();
 
 /* The head comes over the lip as a sheet and hangs there. This collar is what
    the ribbons are drawn out of. It is a state of the pour, not a tally of
@@ -94,20 +94,20 @@ function collarWant(){
   const over = G.inTop - (restSurfaceY() - band);
   return clamp(over / Math.max(1, G.inH * BRIM_LIFT), 0, 1);
 }
-/* Four or five broad tongues across the glass, as foam hangs in lobes a finger
+/* Several uneven tongues across the glass, as foam hangs in lobes a finger
    wide. Three waves round the rim make them, rolled once when a weep starts and
    held while it lasts. Fixed, every glass would wear the same collar, the one
    repeating part of the pour the eye learns. Rolled per frame it would crawl,
    which foam does not. */
-let drapeF = [1.4, 2.6, 4.3];       /* how many tongues each wave makes */
+let drapeF = [1.9, 4.1, 7.4];       /* how many tongues each wave makes */
 let drapeP = [0, 2.1, 4.2];         /* and where round the glass they sit */
 let drapeG = [0.400, 0.200, 0.133]; /* how deep each hangs */
-let drapeB = 0.58;                  /* and how much of it is level hem */
+let drapeB = 0.42;                  /* and how much of it is level hem */
 function rollDrape(){
-  drapeF = [rand(1.1, 1.9), rand(2.1, 3.2), rand(3.6, 5.2)];
+  drapeF = [rand(1.5, 2.4), rand(3.4, 4.8), rand(6.2, 8.6)];
   drapeP = [Math.random() * TAU, Math.random() * TAU, Math.random() * TAU];
   drapeG = [rand(0.30, 0.50), rand(0.14, 0.26), rand(0.08, 0.18)];
-  drapeB = rand(0.50, 0.66);
+  drapeB = rand(0.34, 0.50);
 }
 /* The least a tongue hangs, and how sharply it closes off towards the sides.
    The shader's drape() is written from these. */
@@ -205,7 +205,9 @@ function updateWeep(dt){
     collar += (want - collar) * (want > collar ? Math.min(1, dt * 6)
                                                : Math.min(1, dt / WEEP_DRY));
     creep += (1 - creep) * k;
-    const reachWant = Math.max(0, restSurfaceY() - (G.top + G.topHalf * G.ryTop));
+    /* Partway down the head it hangs in front of. At the head's whole depth it
+       curtained it, and the head behind the glass was never seen. */
+    const reachWant = Math.max(0, restSurfaceY() - (G.top + G.topHalf * G.ryTop)) * 0.38;
     weepReach += (reachWant - weepReach) * k;
     /* and what is drawn only ever runs further down */
     weepHem = Math.max(weepHem, weepReach);

@@ -116,6 +116,8 @@ uniform vec4  uGlassA;   // cx, top, bottom, height
 uniform vec4  uGlassB;   // topHalf, botHalf, wall, baseH
 uniform vec4  uGlassC;   // (unused), interiorTop, interiorBottom, rimRatio
 uniform vec2  uRyLin;    // ellipse openness as a line in y: slope, intercept
+uniform float uAge;      // the head's age, 0 fresh to 1 old (headOld, pour.js)
+uniform vec4  uPour;     // the stream's strength and x; the cloud and how far it has cleared
 
 #define GCX     uGlassA.x
 #define GTOP    uGlassA.y
@@ -202,6 +204,52 @@ vec2 vogel(int i, int n, float phi){
 }
 `;
 
+/* Foam as bubbles packed against each other. foamTex gives how light it is at a
+   point (about 0, plus and minus) and the glint on its bubbles. Two sizes: fine
+   where the foam is fresh and wet, coarse where it has drained, in patches, as
+   old foam goes. p is in house px. Needs GLSL_NOISE before it. */
+const GLSL_CELLS = `
+/* Two numbers a cell, better mixed than hash21, whose pattern shows as a grid
+   when the cells are a few pixels wide */
+vec2 hash22(vec2 p){
+  vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.xx + q.yz) * q.zy);
+}
+/* the distance to the nearest bubble's middle, and to the wall it shares with
+   the next one */
+vec2 cells(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  float a = 8.0, b = 8.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){
+    vec2 g = vec2(float(x), float(y));
+    float d = length(g + 0.05 + 0.9 * hash22(i + g) - f);
+    if (d < a){ b = a; a = d; } else if (d < b) b = d;
+  }
+  return vec2(a, b - a);
+}
+vec2 foamTex(vec2 p, float coarse){
+  p += 2.2 * vec2(vnoise(p * 0.11), vnoise(p * 0.11 + 31.0));
+  float patchy = smoothstep(0.62, 0.30, vnoise(p * 0.045 + 3.0) + 0.45 - coarse * 0.75);
+  vec2 fine = cells(p * 0.40);
+  float tone  = (0.42 - fine.x) * 0.16 - (1.0 - smoothstep(0.02, 0.22, fine.y)) * 0.045;
+  if (patchy < 0.01) return vec2(tone, 0.0);
+  vec2 big  = cells(p * 0.135 + 7.0);
+  float toneB = (0.46 - big.x) * 0.22 - (1.0 - smoothstep(0.02, 0.16, big.y)) * 0.13;
+  float glint = smoothstep(0.20, 0.0, big.x) * patchy;
+  return vec2(tone * (1.0 - patchy * 0.6) + toneB * patchy, glint);
+}
+`;
+
+const GLSL_FLOOR = `
+/* The wall meets the floor behind the glass. A room measure (BAR_DEPTH), so
+   resizing the glass cannot warp it. */
+float floorHorizon(){ return GBOT + uRyKs.y * GBH - uRes.y * ${glf(BAR_DEPTH)}; }
+/* The floor's multiplier is kept in alpha divided by this, so it fits in a
+   byte where the room cannot be a float texture */
+#define FLOOR_MK 1.25
+`;
+
 const GLSL_LOGO = `
 uniform sampler2D uLogo;
 uniform vec4  uLogoRect;      // x, y, w, h in page px
@@ -230,7 +278,11 @@ float headCap(float x, float lipCy, float rry){
    the crown over the lip, whichever is higher. Takes x so that a neighbouring
    column can be asked for (see the slope in FS_FOAM). */
 float headTopAt(float x, float lipCy, float rry, float bandPx){
-  return max(headSurfaceAt(x) - ellipseDy(x) - bandPx, headCap(x, lipCy, rry));
+  float top = max(headSurfaceAt(x) - ellipseDy(x) - bandPx, headCap(x, lipCy, rry));
+  /* An old head has sunk here and there. It only ever goes down. */
+  float s = (x - GCX) / GTH;
+  return top + uAge * bandPx * 0.30 * smoothstep(0.35, 0.85, 0.65 * vnoise(vec2(s * 3.3 + 5.0, 1.0))
+                                                          + 0.35 * vnoise(vec2(s * 9.0, 4.0)));
 }
 `;
 
@@ -263,6 +315,9 @@ precision highp float;
 ${GLSL_GLASS}
 ${GLSL_NOISE}
 ${GLSL_LOGO}
+${GLSL_FLOOR}
+uniform float uDark, uCascade;
+uniform vec3  uFoam;
 uniform sampler2D uField;
 uniform float uTime, uCaustics, uLevel, uHaze, uBeerA, uBeerSolid;
 uniform float uScale;        // G.scale: page px per px of the house-sized glass
@@ -282,7 +337,7 @@ vec4 beerAt(vec2 px){
   float ihb = innerHalfAt(GINBOT);
   float fxn = clamp((px.x - GCX) / max(ihb, 1.0), -1.0, 1.0);
   float floorY = GINBOT + uRyKs.y * ihb * sqrt(1.0 - fxn * fxn);
-  bool inWalls = abs(px.x - GCX) < ih && px.y < floorY + 1.5 && px.y > GTOP;
+  bool inWalls = abs(px.x - GCX) < ih + 1.0 && px.y < floorY + 1.5 && px.y > GTOP;
 
   if (inWalls && uLevel > 0.002 && px.y > top - 1.5){
     float d = max(px.y - top, 0.0);
@@ -294,7 +349,7 @@ vec4 beerAt(vec2 px){
        glass. Refraction keeps the chord open at the wall (the 0.82). The depth
        term is light that came down through the head. In house px, so glass size
        does not change the colour. buildPalette calibrates uAbsorb to this. */
-    float chord = 2.0 * ih / uScale * sqrt(max(0.0, 1.0 - 0.82 * nx * nx));
+    float chord = 2.0 * ih / uScale * sqrt(max(0.0, 1.0 - 0.82 * min(1.0, nx * nx)));
     float path  = chord * (0.62 + 0.38 * (1.0 - exp(-dh / 70.0)));
     vec3 through = exp(-uAbsorb * path * 0.0016);     /* half the path */
     vec3 beer = uLightTint * through * through;
@@ -345,6 +400,18 @@ vec4 beerAt(vec2 px){
     float la = logoA(rp) * step(0.001, uLogoOn) * abs(turn);
     beer *= 1.0 - la * 0.32 * (1.0 - uBeerSolid) * exp(-d * 0.005) * (1.0 - uHaze * 0.85);
 
+    /* The counter through the pour, with the same lens: it takes the light out of
+       the beer below where the counter meets the wall, and that line bows, as the
+       lens is strongest at the sides. */
+    float hz = floorHorizon() + 26.0 * uScale * nx * nx * nx * nx - 6.0 * uScale;
+    float below = smoothstep(-7.0 * uScale, 7.0 * uScale, px.y - hz);
+    beer *= 1.0 - below * (1.0 - uBeerSolid * 0.7) * (1.0 - uHaze * 0.9) * (uDark > 0.5 ? 0.10 : 0.24);
+    /* and at each side it gathers light from well round behind the glass: a bright
+       upright band, more of it on the light's side */
+    float eb = (abs(nx) - 0.87) / 0.055;
+    beer += uLightTint * through * exp(-eb * eb) * (uDark > 0.5 ? 0.10 : 0.17)
+          * (1.0 - uHaze * 0.7) * (1.0 + 0.6 * sign(nx) * uLightX);
+
     beer += uLightTint * (0.12 + uHaze * 0.12) * exp(-d * 0.022);
 
     float wallD = ih - abs(px.x - GCX);
@@ -369,10 +436,41 @@ vec4 beerAt(vec2 px){
     float hfront = headSurfaceAt(px.x) + edy + contactWander(px);
     beer *= 1.0 - 0.09 * clamp(fd * 2.0, 0.0, 1.0) * exp(-max(px.y - hfront, 0.0) / (3.0 * uScale));
 
+    /* Gas too fine to see as bubbles. It fills the beer in the pour, thickest
+       where the stream goes in, and clears from the floor up. */
+    if (uPour.z > 0.002){
+      float up = clamp((GINBOT - px.y) / max(GINBOT - surf, 1.0), 0.0, 1.0);
+      vec2 gp = vec2(px.x - GCX, px.y) / uScale;
+      float roil = vnoise(vec2(gp.x * 0.030, gp.y * 0.022 + uTime * 1.1)) * 0.6
+                 + vnoise(vec2(gp.x * 0.085 + 4.0, gp.y * 0.055 + uTime * 1.9)) * 0.4;
+      float line = uPour.w * 1.25 - 0.12 + (roil - 0.5) * 0.22;
+      float gas = uPour.z * smoothstep(line - 0.10, line + 0.16, up);
+      gas *= mix(0.42, 0.34 + 0.40 * roil, 0.8);
+      float reach = max(floorY - surf, 1.0);
+      float px0 = (px.x - uPour.y) / (GTH * (0.13 + 0.55 * d / reach));
+      gas += uPour.x * 0.62 * exp(-px0 * px0) * exp(-1.7 * d / reach) * (0.55 + 0.75 * roil);
+      vec3 milk = mix(uLightTint * through, uFoam, 0.42) * mix(0.72, 1.0, exp(-dh * 0.006));
+      /* A nitro beer: the gas goes down at the wall in waves, as it rises unseen
+         through the middle, and is brown and thick */
+      if (uCascade > 0.002){
+        float bend = 9.0 * vnoise(vec2(gp.x * 0.022, uTime * 0.25));
+        float w1 = vnoise(vec2(gp.x * 0.018, gp.y * 0.050 - uTime * 2.1 + bend * 0.25));
+        float w2 = vnoise(vec2(gp.x * 0.050 + 8.0, gp.y * 0.120 - uTime * 3.6 + bend * 0.4));
+        float waves = smoothstep(0.30, 0.78, w1 * 0.68 + w2 * 0.32);
+        float g2 = uPour.z * smoothstep(line - 0.22, line + 0.30, up)
+                 * (0.16 + 0.70 * waves) * (0.70 + 0.30 * nx * nx);
+        vec3 tan_ = mix(uFoam, vec3(0.60, 0.40, 0.25), 0.62) * mix(0.62, 1.0, up);
+        beer = mix(beer, tan_, clamp(g2 * uCascade, 0.0, 0.86));
+        gas *= 1.0 - uCascade;
+      }
+      beer = mix(beer, milk, clamp(gas, 0.0, 0.88));
+    }
+
     beer += (hash21(px * 1.7 + uTime) - 0.5) * 0.006;
     /* Softened at the floor too: its arc runs almost level, so a hard cut leaves
        a long stepped edge. */
-    return vec4(beer, smoothstep(top - 1.2, top + 1.2, px.y)
+    return vec4(beer, clamp(wallD * uDpr + 0.5, 0.0, 1.0)     /* and at the walls */
+                    * smoothstep(top - 1.2, top + 1.2, px.y)
                     * (1.0 - smoothstep(floorY - 1.2, floorY + 1.2, px.y)));
   }
   return vec4(0.0);
@@ -416,15 +514,6 @@ vec3 wallStill(vec2 px){
 /* Pass B, kept: what depends only on layout, palette and counter, painted once
    while those hold. Alpha keeps what the streaks, grain and shadow multiply by,
    so FS_COMPOSE can lay the moving light under them. */
-const GLSL_FLOOR = `
-/* The wall meets the floor behind the glass. A room measure (BAR_DEPTH), so
-   resizing the glass cannot warp it. */
-float floorHorizon(){ return GBOT + uRyKs.y * GBH - uRes.y * ${glf(BAR_DEPTH)}; }
-/* The floor's multiplier is kept in alpha divided by this, so it fits in a
-   byte where the room cannot be a float texture */
-#define FLOOR_MK 1.25
-`;
-
 const FS_ROOM = `#version 300 es
 precision highp float;
 ${GLSL_GLASS}
@@ -513,7 +602,9 @@ ${GLSL_GLASS}
 ${GLSL_NOISE}
 ${GLSL_FLOOR}
 uniform float uDark;
-uniform float uReflect;
+uniform float uReflect, uGlassOn;
+uniform float uPass;          // how much light the beer lets through and focuses
+uniform float uLightX, uTime;
 uniform sampler2D uScene;     // premultiplied, with mips for the reflection
 uniform sampler2D uRoom;      // the still part of the room, from FS_ROOM
 uniform float uGlow, uLevel;
@@ -553,6 +644,21 @@ void main(){
     vec2 qp = vec2((px.x - GCX) / (bw * 1.25), (px.y - baseCY - ryB * 0.9) / max(ryB * 2.0, 1.0));
     add += uAura * uGlow * exp(-dot(qp, qp) * 2.0) * (0.5 + 0.6 * uDark) * smoothstep(0.02, 0.62, uLevel) * 0.8;
 
+    /* What the full glass focuses: on the side away from the light, a bright
+       cusp on the counter with a softer pool about it. The stronger for a clear
+       pale beer, and nothing at all for a stout. */
+    if (uPass > 0.01){
+      float dir = uLightX < 0.0 ? 1.0 : -1.0;
+      vec2 cq = vec2((px.x - GCX) * dir / bw - 0.95, (px.y - baseCY - ryB * 0.45) / max(ryB, 1.0));
+      cq.y -= 0.16 * cq.x;
+      float pool = exp(-dot(cq * vec2(1.5, 1.1), cq * vec2(1.5, 1.1)) * 1.6);
+      /* a wedge that narrows and fades as it leaves the glass */
+      float wide = 0.46 * exp(-max(cq.x + 0.1, 0.0) * 1.9) + 0.05;
+      float rip = 0.85 + 0.3 * vnoise(vec2(cq.x * 5.0, uTime * 0.5));
+      float cusp = exp(-pow(cq.y / (wide * rip), 2.0)) * smoothstep(-0.5, 0.05, cq.x) * exp(-max(cq.x, 0.0) * 2.0);
+      add += uAura * uPass * smoothstep(0.1, 0.7, uLevel) * (0.24 * pool + 0.32 * cusp) * (0.75 + 0.25 * uDark);
+    }
+
     /* The glass mirrored about its footprint centre, so the reflection starts
        where it touches. It meets the floor along the base ellipse's front arc,
        not a flat line. Read only below that arc, near the glass and while the
@@ -583,6 +689,27 @@ void main(){
   }
 
   vec4 src = texelFetch(uScene, fc, 0);
+
+  /* The thick glass of the base is a lens on its own: it turns over what lies in
+     front of it, so the counter stands in it upside down and squeezed, brighter
+     along the foot, and carries the beer's colour down from the floor above. */
+  if (px.y > GINBOT && uGlassOn > 0.5){
+    float bw = GBH, ryB = uRyKs.y * bw;
+    float nb = (px.x - GCX) / max(halfAt(px.y), 1.0);
+    vec2 q = vec2((px.x - GCX) / bw, (px.y - GBOT) / max(ryB, 1.0));
+    float in_ = px.y <= GBOT ? 1.0 - smoothstep(0.985, 1.0, abs(nb))
+                             : 1.0 - smoothstep(0.985, 1.0, length(q));
+    if (in_ > 0.0){
+      float foot = GBOT + ryB * sqrt(max(0.0, 1.0 - min(1.0, nb * nb)));
+      float dn = clamp((foot - px.y) / max(foot - GINBOT, 1.0), 0.0, 1.0);
+      vec2 r = vec2(GCX + nb * bw * (0.75 + 0.9 * nb * nb), foot + 6.0 + dn * ryB * 2.6);
+      ivec2 rc = clamp(ivec2(r.x * uDpr, (uRes.y - r.y) * uDpr), ivec2(0), textureSize(uRoom, 0) - 1);
+      vec3 lens = texelFetch(uRoom, rc, 0).rgb;
+      lens *= 1.0 + 0.9 * exp(-dn * 9.0) - 0.35 * smoothstep(0.55, 1.0, dn);
+      lens += uAura * uGlow * smoothstep(0.02, 0.62, uLevel) * (0.25 + 0.9 * dn * dn) * uPass;
+      col = mix(col, lens, in_ * 0.85);
+    }
+  }
   col = col * (1.0 - src.a) + src.rgb;
 
   /* No horizon line is drawn. The floor there is nearly the wall's tone, so a
@@ -674,6 +801,7 @@ void main(){
 const FS_SPRITE = `#version 300 es
 precision highp float;
 ${GLSL_GLASS}
+${GLSL_NOISE}
 in vec2 vLocal;
 in vec2 vPx;
 in vec2 vRad;
@@ -702,14 +830,16 @@ void main(){
     float inside  = (1.0 - smoothstep(1.0 - e * 5.0, 1.0 - e * 3.0, d));
     float outline = clamp(outer - shell, 0.0, 1.0);
     float rim     = clamp(shell - inside, 0.0, 1.0);
-    float pip     = (1.0 - smoothstep(0.0, 0.32, length(vLocal - vec2(-0.30, -0.34))));
-    float wRim = rim + pip * 0.45;
-    vec3 col = (vec3(1.0) * wRim + uBeer * 0.42 * outline) / max(wRim + outline, 0.0001);
-    /* A bubble at the back of the glass is seen through the beer in front of
-       it: dimmer, and coloured by it */
+    /* A bubble is a hole in the beer: light turns back at its edge, so it has a
+       soft dark rim in the beer's own colour, a glint near the top and the light
+       it passes gathered into a crescent at the foot. */
+    float pip  = 1.0 - smoothstep(0.0, 0.34, length(vLocal - vec2(-0.30, -0.36)));
+    float foot = rim * smoothstep(0.0, 0.9, vLocal.y);
+    float lit  = pip * 0.95 + foot * 0.70 + rim * 0.22;
+    vec3 col = mix(uBeerSeen * 0.45, mix(vec3(1.0), uBeerSeen, 0.18), clamp(lit * 1.3, 0.0, 1.0));
     col = mix(col, uBeerSeen, vFar * 0.55);
-    frag = vec4(col, clamp(rim * 0.7 + outline * 0.55 + pip * 0.28 + inside * 0.05, 0.0, 1.0)
-                     * vAlpha * (1.0 - vFar * 0.45));
+    frag = vec4(col, clamp(outline * 0.42 + lit * 0.75 + inside * 0.05, 0.0, 1.0)
+                     * vAlpha * (1.0 - vFar * 0.5));
   } else if (vKind < 1.5){
     if (d > 1.0) discard;
     float e = clamp(2.0 / vRad.x, 0.02, 0.6);
@@ -737,7 +867,10 @@ void main(){
     float lu = (vPx.x - GCX) / lrRx;
     if (abs(lu) > 1.0) discard;
     if (vPx.y < lrCy - lrRy * ${glf(RIM_INNER)} * sqrt(max(0.0, 1.0 - lu * lu))) discard;
-    frag = vec4(uFoam, (1.0 - smoothstep(0.2, 1.0, d)) * 0.55 * vAlpha);
+    /* Dried into a net, not a dab: the bubbles went and their walls stayed. The
+       holes are fixed to the glass, so neighbours join into one web. */
+    float net = vnoise(vPx * 0.42) * 0.6 + vnoise(vPx * 0.95 + 5.0) * 0.4;
+    frag = vec4(uFoam, (1.0 - smoothstep(0.35, 1.0, d)) * smoothstep(0.36, 0.60, net) * 0.62 * vAlpha);
   }
 }`;
 
@@ -748,6 +881,7 @@ const FS_FOAM = `#version 300 es
 precision highp float;
 ${GLSL_GLASS}
 ${GLSL_NOISE}
+${GLSL_CELLS}
 ${GLSL_HEAD}
 uniform sampler2D uField;
 uniform float uTime, uRelief, uGloss, uBandPx, uCoarse, uScale;
@@ -890,15 +1024,13 @@ void main(){
   dif *= 1.0 - smoothstep(0.60, 0.95, pores) * (0.12 + uCoarse * 0.10 + tH * 0.05)
              - smoothstep(0.68, 0.98, pores2) * 0.05;
 
-  /* Visible bubbles: mostly small, a few large, as a real head sorts them */
-  vec2 cp = px / uScale * (0.07 * mix(1.25, 0.75, uCoarse));
-  vec2 ci = floor(cp), cf = fract(cp);
-  float on = step(0.72 - tH * 0.22 - uCoarse * 0.12, hash21(ci));
-  vec2 cc = 0.25 + 0.5 * vec2(hash21(ci + 3.7), hash21(ci + 9.1));
-  float cr = mix(0.07, 0.34, pow(hash21(ci + 5.3), 2.8));
-  float ring = (1.0 - smoothstep(0.015, 0.07, abs(distance(cf, cc) - cr))) * on;
-  float pip  = (1.0 - smoothstep(0.0, cr * 0.45, distance(cf, cc + vec2(-0.09, -0.09)))) * on;
-  dif -= ring * 0.10;
+  /* The bubbles themselves, held to the raft so they ride with it. Towards the
+     sides they are seen edge-on through the curve of the glass and close up. */
+  float hx = nxh * (1.0 + 0.30 * nxh * nxh);
+  vec2 ft = foamTex(vec2(hx * ihLip, px.y - front) / uScale,
+                    clamp(tH * 0.35 + uCoarse * 0.40 + uAge * 0.55, 0.0, 1.0));
+  dif += ft.x * 0.95;
+  float pip = ft.y;
 
   vec3 base = mix(uFoamWet, uFoam, smoothstep(0.0, 0.32, tH));
   vec3 col = mix(uFoamShade, base, clamp(dif, 0.0, 1.0));
@@ -988,6 +1120,13 @@ void main(){
     a = max(a, fres * (uDark > 0.5 ? 0.16 : 0.12) * uLine);
   }
 
+  /* Glass has no outline. What marks its edge is what it happens to bend into
+     view there, so the line comes and goes down its length and is stronger on the
+     side the light is on. */
+  float gy = (px.y - GTOP) / max(GHT, 1.0);
+  float lside = 0.5 + 0.5 * sign(px.x - GCX) * clamp(uLightX * 1.6, -1.0, 1.0);
+  float vary = 0.30 + 0.70 * smoothstep(0.15, 0.85, vnoise(vec2(gy * 5.0 + step(GCX, px.x) * 9.0, 2.0)));
+  float lineV = vary * mix(0.75, 1.0, lside);
   float outerLine = (1.0 - smoothstep(0.0, w, abs(outer))) * step(rimTanY, px.y) * step(px.y, GBOT);
   /* The inner wall runs from the rim's widest points to the floor's and stops.
      There a wall seen edge-on meets the ellipse it stands on, tangent, so the
@@ -997,9 +1136,9 @@ void main(){
                   * smoothstep(rimTanY - 1.0, rimTanY + 3.0, px.y)
                   * (1.0 - smoothstep(GINBOT - 1.0, GINBOT + 0.5, px.y));
   col = mix(col, uEdge, clamp(outerLine, 0.0, 1.0));
-  a = max(a, outerLine * 0.72 * uLine);
+  a = max(a, outerLine * 0.50 * lineV * uLine);
   col = mix(col, uLight, clamp(innerLine * 0.75, 0.0, 1.0));
-  a = max(a, innerLine * 0.4 * uLine);
+  a = max(a, innerLine * 0.34 * lineV * uLine);
 
   /* Reflections running down the glass, brighter on the side facing the light.
      Each band sits at a fixed fraction of the local half width, so it converges
@@ -1019,6 +1158,19 @@ void main(){
     refl *= 1.0 + side * 0.5 * min(abs(uLightX) * 1.6, 1.0);
     col = mix(col, uLight, clamp(refl, 0.0, 1.0));
     a = max(a, refl * (uDark > 0.5 ? 0.35 : 0.65));
+
+    /* A window, on the side the light comes from: two panes bowed by the curve of
+       the glass, soft at the edges, fainter down their length */
+    float wn = (px.x - GCX) / max(halfAt(px.y), 1.0) * (uLightX < 0.0 ? -1.0 : 1.0);
+    float wy = (px.y - ryAt(px.y) * halfAt(px.y) * sqrt(max(0.0, 1.0 - wn * wn)) - GTOP) / max(GHT, 1.0);
+    float pane = smoothstep(0.335, 0.365, wn) * (1.0 - smoothstep(0.575, 0.60, wn))
+               * smoothstep(0.075, 0.095, wy) * (1.0 - smoothstep(0.46, 0.50, wy))
+               * (1.0 - 0.85 * exp(-pow((wn - 0.475) / 0.010, 2.0)))
+               * (1.0 - 0.85 * exp(-pow((wy - 0.265) / 0.0065, 2.0)));
+    pane *= (1.0 - 0.55 * smoothstep(0.08, 0.5, wy)) * (0.8 + 0.2 * vnoise(px * 0.03));
+    float pa = pane * (uDark > 0.5 ? 0.13 : 0.26);
+    col = mix(col, uLight, pa / max(a * (1.0 - pa) + pa, 0.001));
+    a = a * (1.0 - pa) + pa;
   }
 
   /* Rim: the outer lip, and the inner lip just inside it (without it the inner
@@ -1089,14 +1241,17 @@ void main(){
   float botD = abs(length(bcS) - 1.0) * bw;
   float botLine = (1.0 - smoothstep(0.0, w, botD)) * step(GBOT - 1.0, px.y);
   col = mix(col, uEdge, clamp(botLine, 0.0, 1.0));
-  a = max(a, botLine * 0.72 * uLine);
+  /* The rings of the base catch the light at one place each and are lost elsewhere */
+  float ringL = 0.5 + 0.5 * dot(normalize(bcS + vec2(1e-4)), normalize(vec2(0.55 * sign(uLightX), 0.85)));
+  float ringN = 0.18 + 0.82 * pow(ringL, 3.0);
+  a = max(a, botLine * 0.62 * ringN * uLine);
 
   vec2 bc = vec2((px.x - GCX) / max(bw * 0.86, 1.0), (px.y - GBOT) / max(ryB * 0.86, 1.0));
   float baseArc = abs(length(bc) - 1.0) * bw * 0.86;
   float baseLine = (1.0 - smoothstep(0.0, GWALL * 0.5, baseArc));
   baseLine *= 1.0 - max(headCov, beerCov) * (1.0 - clamp(bc.y * 0.5 + 0.5, 0.0, 1.0));
   col = mix(col, uLight, clamp(baseLine, 0.0, 1.0));
-  a = max(a, baseLine * 0.45 * uLine);
+  a = max(a, baseLine * 0.36 * ringN * uLine);
 
   /* The floor the beer stands on. Faint, it let the pour, base and reflection
      run together as one amber mass, so it has weight: near arc lit, far arc a
@@ -1108,7 +1263,11 @@ void main(){
   float floorLine = (1.0 - smoothstep(0.0, GWALL * 0.55, floorArc));
   floorLine *= 1.0 - max(headCov, beerCov) * (1.0 - floorNear);
   col = mix(col, mix(uEdge, uLight, floorNear), clamp(floorLine, 0.0, 1.0));
-  a = max(a, floorLine * mix(0.42, 0.72, floorNear) * uLine);
+  a = max(a, floorLine * mix(0.10, 0.62 * ringN, floorNear) * uLine);
+
+  /* Inside the ring of the mouth nothing stands between the eye and the head, in
+     the near half as in the far: the tint stopped on a level line across it */
+  if (px.y >= rimTanY) a *= 1.0 - headCov * (1.0 - smoothstep(0.93, 0.97, length(ric)));
 
   /* A head standing proud of the rim fills the mouth. Above the rim's plane the
      only glass left is the back of the lip and the top of the silhouette, both
@@ -1135,6 +1294,7 @@ const FS_WEEP = `#version 300 es
 precision highp float;
 ${GLSL_GLASS}
 ${GLSL_NOISE}
+${GLSL_CELLS}
 uniform vec3  uFoam;
 uniform vec4  uWeep;         // collar, how far over the lip, the hem's reach, its tongues
 uniform float uWeepRun;      // and how far down the outside, which comes after
@@ -1169,7 +1329,11 @@ float rimRy(){ return GTH * GRYK; }
 float rimCy(){ return GTOP + rimRy(); }
 
 float hemH(float th){
-  return rimCy() + uWeepRun * (uWeep.z + uWeep.w * drape(th));
+  /* ragged by a bubble or two along the edge, fixed to the glass */
+  float rag = 5.0 * (vnoise(vec2(th * 5.0 + uDrapeP.x, 1.0)) - 0.5)
+            + 3.0 * (vnoise(vec2(th * 17.0 + uDrapeP.y, 5.0)) - 0.5);
+  return rimCy() + uWeepRun * (uWeep.z + uWeep.w * drape(th)
+                               + rag * uScale * min(1.0, abs(cos(th)) * 3.0));
 }
 vec2 hemPt(float th){ return conePoint(hemH(th), th); }
 
@@ -1214,20 +1378,15 @@ bool inSilhouette(vec2 px){
   return wall || lens || bulge;
 }
 
-/* The head's cells and pores, so the collar carries the grain of the foam it
-   came from. Flat, it read as a second, smooth head. */
-vec3 foamGrain(vec2 px){
-  float cells = vnoise(px * 0.16 + vec2(uTime * 0.05, 0.0)) * 0.7
-              + vnoise(px * 0.45 - vec2(0.0, uTime * 0.08)) * 0.3;
-  float pf = mix(1.5, 0.6, uCoarse);
-  float pores  = vnoise(px * 0.85 * pf + vec2(uTime * 0.03, 0.0));
-  float pores2 = vnoise(px * 1.90 * pf + vec2(0.0, uTime * 0.02));
-  /* A touch, not a coat: foam seen through its own thickness where it has folded
-     over the lip, not the open face of the head. At full strength it was grey. */
-  float k = 0.995 + (cells - 0.5) * 0.022
-          - smoothstep(0.76, 0.99, pores)  * 0.022
-          - smoothstep(0.84, 0.99, pores2) * 0.016;
-  return uFoam * clamp(k, 0.96, 1.02);
+/* The foam that has come over: the head's own bubbles, a little coarser for
+   having been dragged thin, and turning away at the sides with the glass */
+vec3 foamGrain(vec2 px, float x, float th){
+  vec2 ft = foamTex(vec2(x, px.y - GTOP) / uScale, clamp(0.45 + uCoarse * 0.4, 0.0, 1.0));
+  float k = 0.97 + ft.x * 0.50 + ft.y * 0.05
+          + (vnoise(px / uScale * 0.06) - 0.5) * 0.05
+          - 0.12 * pow(abs(sin(th)), 3.0);
+  /* what shade there is, is warm: light that has been through foam and beer */
+  return uFoam * vec3(1.0, 0.985, 0.955) * mix(vec3(1.0, 0.93, 0.82), vec3(1.0), clamp(k, 0.0, 1.0)) * clamp(k, 0.72, 1.04);
 }
 
 void over(inout vec4 acc, vec3 c, float a){
@@ -1324,7 +1483,8 @@ void main(){
         cover = (1.0 - smoothstep(1.0 - 1.4 / max(endHw, 1.0), 1.0, length(q)));
       }
     }
-    over(acc, foamGrain(px), cover * underLip * a);
+    /* the bubbles are dear, so only where there is foam to show them */
+    if (cover * underLip > 0.003) over(acc, foamGrain(px, px.x - GCX, rth), cover * underLip * a);
 
     /* The light runs down the standing edge, once there is one to catch it. On a
        ribbon thinned to a thread it was the whole of it and read as a scratch. */
@@ -1383,7 +1543,18 @@ void main(){
     float ring = 1.0 - smoothstep(qRing - soft, qRing, q);
     float hang = step(1.0, q) * step(rimCy(), px.y);
     band *= max(ring, hang);
-    over(acc, foamGrain(px), band * 0.94 * uWeepAlive);
+    if (band > 0.003){
+    /* Thick where it comes over the lip and at the bead along its edge, thin
+       between, with the odd hole: the head and the beer show through it */
+    float up = max(0.0, hp.y - px.y) / uScale;
+    float wear = vnoise(vec2(th * GTH, px.y) / uScale * 0.055 + uDrapeP.z);
+    float bead = exp(-pow((up - 3.0) / 3.5, 2.0));
+    float thick = mix(0.94, 0.30 + 0.62 * smoothstep(0.30, 0.66, wear), smoothstep(1.0, 1.12, q));
+    thick = max(thick, 0.80 * bead) * smoothstep(0.0, 1.6, up + 0.6);
+    /* the bead is round: light on its upper side, shade under it */
+    vec3 fc = foamGrain(px, th * GTH, th) * (1.0 + 0.05 * bead - 0.16 * exp(-up / 1.5) * hang);
+    over(acc, fc, band * thick * uWeepAlive);
+    }
   }
 
   /* How plainly it is drawn, not how much of it there is. Premultiplied, so one
@@ -1393,6 +1564,44 @@ void main(){
   frag = acc;                      /* premultiplied */
 }`;
 
+/* The beer falling into the glass, from off the top of the page to the head. It
+   narrows as it gains speed, wavers more the further it has fallen, and lands in
+   a churn of foam. */
+const FS_POUR = `#version 300 es
+precision highp float;
+${GLSL_GLASS}
+${GLSL_NOISE}
+uniform float uTime, uScale, uBandPx;
+uniform vec3 uThin, uFoam;
+out vec4 frag;
+void main(){
+  vec2 px = fragPx();
+  float land = headSurfaceAt(uPour.y) - uBandPx * 0.80;
+  float fall = clamp(px.y / max(land, 1.0), 0.0, 1.0);
+  float t = uTime * 7.0;
+  float sway = (vnoise(vec2(px.y * 0.011 - t * 0.55, 1.0)) - 0.5) * 7.0 * fall
+             + (vnoise(vec2(px.y * 0.045 - t * 1.3, 6.0)) - 0.5) * 2.4 * fall;
+  float hw = uScale * sqrt(clamp(uPour.x, 0.0, 1.0)) * (13.0 - 6.0 * sqrt(fall))
+           * (0.88 + 0.24 * vnoise(vec2(px.y * 0.028 - t, 3.0)));
+  float u = (px.x - uPour.y - sway * uScale) / max(hw, 0.5);
+  float a = (1.0 - smoothstep(1.0 - 1.4 / max(hw, 1.5), 1.0, abs(u))) * step(px.y, land);
+  /* a rope of liquid: dark where it curves away, a bright line down it */
+  float body = sqrt(max(0.0, 1.0 - u * u));
+  vec3 col = uThin * (0.62 + 0.42 * body);
+  float str = vnoise(vec2(u * 2.2 + 3.0, px.y * 0.020 - t * 1.4));
+  col = mix(col, vec3(1.0), 0.55 * exp(-pow((u - 0.30) / 0.17, 2.0)) * (0.45 + 0.55 * str));
+  col = mix(col, uFoam, 0.35 * smoothstep(0.62, 0.9, str) * fall);
+  a *= 0.90;
+  /* where it goes in */
+  vec2 q = (px - vec2(uPour.y, land)) / (vec2(24.0, 10.0) * uScale);
+  float ch = (1.0 - smoothstep(0.45, 1.0, length(q) + (vnoise(px * 0.16 + vec2(0.0, -t * 2.0)) - 0.5) * 0.7)) * uPour.x;
+  col = mix(col, uFoam * (0.93 + 0.09 * vnoise(px * 0.16 + t)), ch);
+  a = max(a, ch * 0.95);
+  if (a <= 0.003) discard;
+  frag = vec4(col, a);
+}`;
+
+const progPour    = program(VS_FULL, FS_POUR);
 const progBeer    = program(VS_FULL, FS_BEER);
 const progCompose = program(VS_FULL, FS_COMPOSE);
 const progRoom    = program(VS_FULL, FS_ROOM);
@@ -1715,6 +1924,12 @@ function buildPalette(){
     ].map(v => v * (1.35 - clarity * 0.55) * pale);
   }
 
+  /* The foam leans towards its beer. Red hues sit either side of nought, so one
+     like 350 is taken as -10, or a red beer's head comes out blue. A dark beer's
+     head is tan, whatever red its body has. */
+  const near = h > 200 ? h - 360 : h;
+  const roast = ease((r - 0.62) / 0.28);
+  const foamHue = k => lerp(38 + (near - 40) * k, 33, roast);
   pal = {
     dark,
     ground: hexToRgb(room.ground),
@@ -1725,11 +1940,11 @@ function buildPalette(){
     absorb,
     /* Foam is beer held in bubble walls: a pilsner head is bright white, a
        bock head beige. The wet band at the beer line carries the most colour. */
-    foam: hslToRgb(38 + (h - 40) * 0.6, 16 + r * 20, dark ? 90 - r * 7 : 97 - r * 8),
-    foamShade: hslToRgb(34 + (h - 40) * 0.5, 26 + r * 22, (dark ? 54 : 68) - r * 12),
+    foam: hslToRgb(foamHue(0.6), 16 + r * 20, dark ? 90 - r * 7 : 97 - r * 8),
+    foamShade: hslToRgb(foamHue(0.5) - 4, 26 + r * 22, (dark ? 54 : 68) - r * 12),
     /* less colour the darker the beer: a stout's head is tan where it is wet,
        not orange */
-    foamWet: hslToRgb(h + 4, 58 - r * 26, dark ? 74 - r * 12 : 84 - r * 14),
+    foamWet: hslToRgb(lerp(h + 4, 28, roast), 58 - r * 26, dark ? 74 - r * 12 : 84 - r * 14),
     foamCoarse: clamp(0.15 + (cfg.bubbleSize - 100) / 100 * 0.45 + r * 0.45
                            - (cfg.carbonation - 100) / 100 * 0.15, 0, 1),
     beerMid: hslToRgb(h + 2, 78, 54),
@@ -1740,6 +1955,12 @@ function buildPalette(){
       return lt * y * y * (1 - m) + lt * scat * y * m;
     }),
     beerTint: hslToRgb(h, 72 - r * 34, 62),
+    /* a finger of it, as it falls */
+    beerThin: lightTint.map((lt, i) => Math.min(1, lt * Math.exp(-absorb[i] * D * 0.45))),
+    /* how much light gets through and is focused: clear and pale throws a bright
+       caustic, murky or black throws none */
+    pass: (0.2126 * Math.exp(-absorb[0] * D) + 0.7152 * Math.exp(-absorb[1] * D)
+         + 0.0722 * Math.exp(-absorb[2] * D)) * (0.15 + 0.85 * clarity),
     glassEdge: dark ? [0.93, 0.95, 0.96] : [0.05, 0.07, 0.10],
     glassLight: [1, 1, 1],
     glow: dark ? 0.30 : 0.18
@@ -1787,6 +2008,8 @@ function setShared(prog, pixelScale){
   gl.uniform4f(prog.u.uGlassC, 0, G.inTop, G.inBottom, G.ryTop);
   gl.uniform2f(prog.u.uRyKs, ryAt(restSurfaceY()), ryAt(G.bottom));
   /* the camera's openness rule itself, so a pass can read it at any height */
+  gl.uniform1f(prog.u.uAge, headOld);
+  gl.uniform4f(prog.u.uPour, pourFlow, pourX(), cloud, cloudClear);
   gl.uniform2f(prog.u.uRyLin, 1 / (Math.max(H, 1) * camLens), camEye / camLens);
 }
 
@@ -1847,12 +2070,14 @@ function drawSprites(){
   /* z runs from -1 at the back wall to 1 at the front: a bubble further off is
      smaller, dimmed and coloured by the beer in front of it (FS_SPRITE). One
      without a z is in the middle. */
+  const murk = 1 - clamp(cfg.clarity / 100, 0, 1);
   for (const b of bubbles){
     const z = clamp(b.z || 0, -1, 1);
     const r = Math.max(0.9, b.r * (1 + 0.16 * z));
     /* every bubble has some beer in front of it; only one on the near wall
        has none */
-    push(b.x, b.y, r, r, 0, 1, 0.38 * (1 - z));
+    /* and murk in the beer hides all but what is near the glass */
+    push(b.x, b.y, r, r, 0, 1 - murk * 0.85 * (1 - z) / 2, 0.38 * (1 - z));
   }
   for (const d of drops){
     if ((d.near || 0) >= 0) continue;
@@ -2018,6 +2243,9 @@ function render(){
     gl.uniform1f(progBeer.u.uCaustics, cfg.caustics / 100 * 0.55);
     gl.uniform1f(progBeer.u.uHaze, 1 - cfg.clarity / 100);
     gl.uniform1f(progBeer.u.uScale, G.scale);
+    gl.uniform1f(progBeer.u.uDark, pal.dark ? 1 : 0);
+    gl.uniform1f(progBeer.u.uCascade, cascadeAmount());
+    gl.uniform3fv(progBeer.u.uFoam, pal.foam);
     gl.uniform1f(progBeer.u.uLightX, Math.cos(cfg.lightAngle * Math.PI / 180));
     /* Composited, not written: the back-of-glass weep is already in the sheet and
        the pour goes over it. Output is premultiplied, so no second alpha multiply. */
@@ -2059,6 +2287,25 @@ function render(){
          or the floor, or above the head's top, the blobs and the crown (headRows) */
       const [hy0, hy1] = headRows();
       scissorPx(G.cx - G.topHalf - 3, hy0, G.cx + G.topHalf + 3, Math.min(hy1, floorLow() + 2));
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.disable(gl.SCISSOR_TEST);
+    }
+
+    /* The stream, inside the glass and in front of the head it lands in */
+    if (pourFlow > 0.01){
+      gl.useProgram(progPour.p);
+      gl.bindVertexArray(vaoEmpty);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, heightTex);
+      setShared(progPour, dpr);
+      gl.uniform1f(progPour.u.uTime, clock);
+      gl.uniform1f(progPour.u.uScale, G.scale);
+      gl.uniform1f(progPour.u.uBandPx, headBand());
+      gl.uniform3fv(progPour.u.uThin, pal.beerThin);
+      gl.uniform3fv(progPour.u.uFoam, pal.foam);
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      scissorPx(pourX() - 34 * G.scale, 0, pourX() + 34 * G.scale, floorLow());
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.disable(gl.SCISSOR_TEST);
     }
@@ -2117,6 +2364,10 @@ function render(){
   gl.uniform3fv(progCompose.u.uAura, pal.aura);
   gl.uniform1f(progCompose.u.uReflect, reflectAmount());
   gl.uniform1f(progCompose.u.uGlow, pal.glow);
+  gl.uniform1f(progCompose.u.uGlassOn, glassAway ? 0 : 1);
+  gl.uniform1f(progCompose.u.uTime, clock);
+  gl.uniform1f(progCompose.u.uPass, pal.pass * cfg.caustics / 100);
+  gl.uniform1f(progCompose.u.uLightX, Math.cos(cfg.lightAngle * Math.PI / 180));
   gl.uniform1f(progCompose.u.uDark, pal.dark ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 

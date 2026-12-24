@@ -34,7 +34,7 @@ let capBubbles = 300, capFoam = 260, capDew = 90;
    The fill may reach zero: nothing below divides by the level. */
 const BRIM_LIFT = 0.01;
 const targetLevel = () =>
-  clamp((cfg.fill / 100) * (1 + BRIM_LIFT) - headBand() / Math.max(1, G.inH), 0, 1);
+  clamp((cfg.fill / 100) * (1 + BRIM_LIFT) - headFull() / Math.max(1, G.inH), 0, 1);
 const restSurfaceY = () => G.inBottom - level * G.inH;
 
 /* ------------------------------------------------------------------ *
@@ -210,8 +210,12 @@ function colHeadTop(i){
 }
 
 /* The head is as deep as it is asked to be and is not capped by the room under
-   the lip: the beer is set from it (see targetLevel). */
-const headBand = () => (G.topHalf * 2) * (0.05 + 0.14 * cfg.headDepth / 100);
+   the lip: the beer is set from it (see targetLevel). headFull is the
+   depth asked for, which the beer is set from, and headNow is how the head
+   builds, settles and sinks with age (pour.js). The beer does not answer to
+   that: a fresh head stands proud of the lip and an old one below it. */
+const headFull = () => (G.topHalf * 2) * (0.05 + 0.14 * cfg.headDepth / 100);
+const headBand = () => headFull() * headNow;
 
 /* How far the head stands above the lip at its highest, from the head's top and
    the riding blobs. The crown over the mouth is sized to it. */
@@ -653,7 +657,7 @@ function updateLevel(dt){
   }
   const rate = poured
     ? 0.004 + (cfg.refill / 100) * 0.045
-    : 0.34;
+    : 0.28;
   level = Math.min(target, level + rate * dt);
   if (level >= target - 0.0005) poured = true;
 }
@@ -672,6 +676,7 @@ const glassIdle = () => glassAway;
 function idleGlass(dt){
   if (poured) level = targetLevel(); else updateLevel(dt);
   drops.length = 0; mist.length = 0;
+  stopPour();
   laceLast = null; laceAcc = 0; ribbonOwed = 0; tiltSwing = 0;
   ptr.lx = ptr.x; ptr.ly = ptr.y; ptr.vx = ptr.vy = 0;
 }

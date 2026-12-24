@@ -47,7 +47,7 @@ let pourWanted = null;
 function pour(name, ms){
   pourWanted = name;
   const s = tuningFor(name);
-  if (s) tuneTo(s, ms == null ? POUR_MS : ms);
+  if (s){ tuneTo(s, ms == null ? POUR_MS : ms); freshBeer(s); }
 }
 
 /* The settings for one beer: its own entry over the file's default. */
