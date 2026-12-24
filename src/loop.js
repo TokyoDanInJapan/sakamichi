@@ -267,9 +267,30 @@ document.querySelectorAll("[data-counter]").forEach(btn => {
 });
 
 document.querySelectorAll("[data-theme-set]").forEach(btn => {
-  btn.addEventListener("click", () => { cfg.theme = btn.dataset.themeSet; applyTheme(); syncChips(); save(); });
+  btn.addEventListener("click", () => pickTheme(btn.dataset.themeSet));
 });
-mqDark.addEventListener("change", () => { paletteHook(); changed(); });
+function pickTheme(theme){
+  cfg.theme = theme;
+  /* A room colour is one colour in both themes, so a dark one would keep the wall
+     dark behind the light theme's dark ink. Choosing a theme chooses its wall. */
+  cfg.roomHex = null;
+  applyTheme(); syncInputs();
+  /* A theme asked for in the address wins on every load, so one chosen here would
+     be lost on the next. It has been answered, so it goes. */
+  const url = new URL(location.href);
+  if (url.searchParams.has("theme")){
+    url.searchParams.delete("theme");
+    try{ history.replaceState(history.state, "", url); }catch(e){ /* not allowed here: it stays */ }
+  }
+}
+/* The corner's pair goes by what is on screen, as Auto may be either. */
+const modeBtns = document.querySelectorAll("[data-mode]");
+modeBtns.forEach(btn => btn.addEventListener("click", () => pickTheme(btn.dataset.mode)));
+const syncMode = () => modeBtns.forEach(b =>
+  b.setAttribute("aria-pressed", String((b.dataset.mode === "dark") === isDark())));
+/* Heard on a query of its own. mqDark is read as the page draws, and a read that finds
+   the change first can leave the browser with nothing to announce. */
+matchMedia(mqDark.media).addEventListener("change", () => { paletteHook(); syncMode(); changed(); });
 
 const tiltRow = document.getElementById("tiltRow");
 const tiltBtn = document.getElementById("tiltBtn");
@@ -301,6 +322,7 @@ function syncChips(){
     b.setAttribute("aria-pressed", String(cfg.theme === b.dataset.themeSet)));
   document.querySelectorAll("[data-counter]").forEach(b =>
     b.setAttribute("aria-pressed", String(cfg.counter === b.dataset.counter)));
+  syncMode();
   motionBtn.setAttribute("aria-pressed", String(cfg.running));
   motionBtn.textContent = cfg.running ? "Running" : "Paused";
   tiltBtn.setAttribute("aria-pressed", String(cfg.tilt));

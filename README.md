@@ -104,6 +104,8 @@ follows the new depth. A beer with no entry there uses `default`. To add a beer:
 
 1. Put its label in `beers/` as a 720 × 720 WebP:
    `magick label.jpg -resize 720x720 -quality 50 -define webp:method=6 beers/name.webp`
+   Use the usual label outline, as the page cuts away everything outside its white
+   line (`.beer-face` in `src/page.css`).
 2. Add its file name, without `.webp`, to `BEERS` in `src/page.js`.
 3. Add an entry to `beers.json` with at least `_name`, the name on the label,
    which screen readers read out. The other keys are the slider keys.
@@ -134,6 +136,10 @@ them if the brewery's pages change. To add a card, add another dialog with an
 id and give its links `data-opens` set to that id.
 
 ## Controls
+
+Press **Light** or **Dark** to choose the theme, which also clears any room colour
+set in the panel. The page follows the system's theme until then, and **Auto** in
+the panel goes back to that.
 
 Press **Tune** to open the panel and **Esc** to close it. Press **C** to hide
 the interface.
