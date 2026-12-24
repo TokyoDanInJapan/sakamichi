@@ -845,7 +845,11 @@ void main(){
     float e = clamp(2.0 / vRad.x, 0.02, 0.6);
     float body = (1.0 - smoothstep(1.0 - e * 2.0, 1.0, d));
     float pip  = (1.0 - smoothstep(0.02, 0.36, length(vLocal - vec2(-0.28, -0.36))));
-    frag = vec4(mix(uBeer, vec3(1.0), pip * 0.7), body * vAlpha);
+    /* as splash.js draws the near ones: dark at the edge, lit low down */
+    float low  = 1.0 - smoothstep(0.0, 0.62, length(vLocal - vec2(0.12, 0.50)));
+    vec3 col = mix(uBeer * 1.15, uBeer * 0.45, smoothstep(0.5, 1.0, d));
+    frag = vec4(mix(col, vec3(1.0, 0.97, 0.88), clamp(pip + low * 0.6, 0.0, 1.0)),
+                body * vAlpha * mix(0.72, 0.95, smoothstep(0.4, 1.0, d)));
   } else if (vKind < 2.5){
     if (d > 1.0) discard;
     frag = vec4(uFoam, (1.0 - smoothstep(0.1, 1.0, d)) * 0.55 * vAlpha);
@@ -2082,7 +2086,7 @@ function drawSprites(){
   for (const d of drops){
     if ((d.near || 0) >= 0) continue;
     const dr = d.r * dropScale(d);           /* nearer is bigger */
-    push(d.x, d.y, Math.max(1.4, dr), Math.max(1.4, dr), 1, 1);
+    push(d.x, d.y, Math.max(1.4, dr), Math.max(1.4, dr), d.foamy ? 2 : 1, d.foamy ? 1.6 : 1);
   }
   for (const m of mist){ if ((m.near || 0) >= 0) continue;
     push(m.x, m.y, Math.max(1, m.r * 1.6), Math.max(1, m.r * 1.6), 2, clamp(m.life, 0, 1)); }
@@ -2374,7 +2378,7 @@ function render(){
   gl.bindVertexArray(null);
 
   const css = a => "rgb(" + a[0] * 255 + "," + a[1] * 255 + "," + a[2] * 255 + ")";
-  paintSplash(ctxS, css(pal.foam), css(pal.beerMid));
+  paintSplash(ctxS, css(pal.foam), css(pal.beerMid), css(pal.beerThin), pal.dark);
 }
 
 /* What loop.js runs: see the top of that file */

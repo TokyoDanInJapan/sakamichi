@@ -42,6 +42,11 @@ function updatePour(dt){
     while (pourAcc >= 1){
       pourAcc -= 1;
       splash(pourX() + rand(-0.12, 0.12) * G.topHalf, rand(0.05, 0.30) * pourFlow, G.topHalf * rand(0.2, 0.4));
+      /* and it throws the odd droplet back up */
+      if (Math.random() < 0.3) drops.push({
+        x: pourX() + rand(-8, 8) * G.scale, y: surfaceAt(pourX()) - headBand(),
+        vx: rand(-60, 60) * G.scale, vy: -rand(90, 230) * G.scale,
+        r: rand(0.8, 1.7) * G.scale, foamy: false, out: false, child: true});
       if (Math.random() < 0.5) mist.push({
         x: pourX() + rand(-10, 10) * G.scale, y: surfaceAt(pourX()) - headBand() * 0.7,
         vx: rand(-60, 60) * G.scale, vy: rand(-120, -40) * G.scale,

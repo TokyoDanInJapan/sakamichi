@@ -927,7 +927,8 @@ function drawGas(c){
   g.addColorStop(clamp(line * 0.8, 0, 1), pal.foam);
   g.addColorStop(clamp(line * 1.1 + 0.02, 0, 1), "transparent");
   c.fillStyle = g;
-  c.fillRect(x, top - 40, w, h + 80);
+  /* from well above the line, as a slosh stands far over it */
+  c.fillRect(x, 0, w, G.inBottom + 40);
   if (k > 0){
     c.globalAlpha = cloud * 0.30 * k;
     c.strokeStyle = pal.foam;
@@ -1576,15 +1577,7 @@ function drawDetail(){
   const paintDrops = pick => {
     for (const d of drops){
       if (!pick(d)) continue;
-      const dr = d.r * dropScale(d);
-      ctxD.beginPath();
-      ctxD.ellipse(d.x, d.y, dr, dr * (1 + clamp(Math.abs(d.vy) / (900 * G.scale), 0, 0.6)), 0, 0, TAU);
-      ctxD.fillStyle = d.foamy ? pal.foam : pal.beerMid;
-      ctxD.fill();
-      ctxD.beginPath();
-      ctxD.arc(d.x - dr * 0.3, d.y - dr * 0.4, dr * 0.3, 0, TAU);
-      ctxD.fillStyle = "rgba(255,255,255,.6)";
-      ctxD.fill();
+      paintDrop(ctxD, d);
     }
   };
   const paintMist = pick => {
@@ -1728,7 +1721,7 @@ function drawDetail(){
 
   /* What came off the far lip is painted above. What came off the near lip goes
        on the splash sheet, which lies over the card (see paintSplash). */
-  paintSplash(ctxS, pal.foam, pal.beerMid);
+  paintSplash(ctxS, pal.foam, pal.beerMid, pal.beerTop, pal.dark);
   ctxD.globalAlpha = 1;
 }
 

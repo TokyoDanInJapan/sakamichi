@@ -67,6 +67,7 @@ function addFoam(x, r){
 }
 
 function burstDrops(x, y, n){
+  throwStrand(0, rand(260, 400) * G.scale, 0, {x, y});
   for (let i = 0; i < n; i++){
     drops.push({
       x: x + rand(-20, 20) * G.scale, y: y - rand(0, 10),
@@ -286,8 +287,8 @@ function updateDrops(dt){
     }
 
     const outsideGlass = Math.abs(d.x - G.cx) > innerHalfAt(d.y);
-    if (!d.out && !outsideGlass && d.vy > 0 && d.y > frontY(d.x)){
-      splash(d.x, 0.5 + d.r * 0.16 / G.scale, 18 + d.r * 4);
+    if (!d.out && !outsideGlass && d.vy > 0 && d.y > landingY(d)){
+      landInGlass(d, d.y);
       if (d.foamy) addFoam(d.x, d.r * 2);
       d.gone = true;
       continue;
@@ -297,10 +298,11 @@ function updateDrops(dt){
        leaving there lands at the foot. */
     const bar = G.bottom - 2 + baseBulge() * clamp(d.near == null ? 1 : d.near, -1, 3.4);
     if (d.y > bar){
-      mist.push({x:d.x, y:bar, vx:rand(-30,30)*G.scale, vy:-rand(20,70)*G.scale,
+      landOnBar(d, bar);
+      if (!d.child) mist.push({x:d.x, y:bar, vx:rand(-30,30)*G.scale, vy:-rand(20,70)*G.scale,
                  r:d.r * dropScale(d) * 0.5, near:d.near, life:rand(.2,.5)});
       /* and it leaves a mark where it landed, depth included */
-      if ((d.near || 0) >= 0)
+      if ((d.near || 0) >= 0 && (!d.child || Math.random() < 0.25))
         addPuddle(d.x, bar, d.r * dropScale(d), d.foamy ? "foam" : "beer");
       d.gone = true;
     } else if (d.x < -40 || d.x > W + 40){
@@ -318,6 +320,7 @@ function updateDrops(dt){
   }
   sweep(mist);
   updateWeep(dt);
+  updateSpills(dt);
 }
 
 /* How big a bead is, over the glass's own scale. Everything a bead is measured
@@ -355,13 +358,42 @@ function addPuddle(x, y, r, kind){
      identical circles read as stickers. */
   puddles.push({x, y, kind, r: r * 0.6, rt: r * rand(2.6, 4.0), life, max: life,
                 p1: Math.random() * TAU, p2: Math.random() * TAU,
-                a1: rand(0.10, 0.22), a2: rand(0.05, 0.13)});
+                a1: rand(0.10, 0.22), a2: rand(0.05, 0.13),
+                /* foam dries to its last bubbles, which go one by one: where each
+                   is, its size and the share of the life left when it pops */
+                froth: kind === "foam" ? Array.from({length: 9}, () =>
+                  [Math.random() * TAU, Math.sqrt(Math.random()) * 0.8, rand(0.10, 0.24), rand(0.1, 0.9)]) : null});
 }
-/* It spreads quickly then holds, as water on a bar does. */
+/* It spreads quickly then holds, as water on a bar does. Two of a kind that
+   touch become one: the smaller slides into the larger, which takes its area. */
+const PUDDLE_WIDE = 44;
+const barSquash = () => Math.max(0.16, baseBulge() / Math.max(1, G.botHalf));
 function updatePuddles(dt){
+  const sq = barSquash();
+  for (const p of puddles){
+    if (p.into) continue;
+    for (const q of puddles){
+      if (q === p || q.into || q.kind !== p.kind || q.r > p.r) continue;
+      if (Math.hypot(q.x - p.x, (q.y - p.y) / sq) > (p.r + q.r) * 0.95) continue;
+      q.into = p;
+      const a = p.rt * p.rt, b = q.rt * q.rt;
+      p.rt = Math.min(PUDDLE_WIDE * G.scale, Math.sqrt(a + b));
+      p.tx = (p.x * a + q.x * b) / (a + b); p.ty = (p.y * a + q.y * b) / (a + b);
+      p.life = Math.max(p.life, q.life); p.max = Math.max(p.max, p.life);
+    }
+  }
   for (let i = puddles.length - 1; i >= 0; i--){
     const p = puddles[i];
-    p.r += (p.rt - p.r) * Math.min(1, dt * 2.2);
+    if (p.into){
+      const e = Math.min(1, dt * 5);
+      p.x += (p.into.x - p.x) * e; p.y += (p.into.y - p.y) * e; p.r -= p.r * e;
+      if (p.r < 0.6 * G.scale) p.life = 0;
+    } else {
+      p.r += (p.rt - p.r) * Math.min(1, dt * 2.2);
+      if (p.tx != null){
+        p.x += (p.tx - p.x) * Math.min(1, dt * 2.2); p.y += (p.ty - p.y) * Math.min(1, dt * 2.2);
+      }
+    }
     p.life -= dt;
     if (p.life <= 0) puddles.splice(i, 1);
   }

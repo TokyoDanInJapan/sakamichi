@@ -55,7 +55,7 @@ If `loop.js` changes the order of its update calls, change `__frame` in
 | ---------------------------- | -------------------------------------------------------- |
 | `src/page.html`              | The page template for both renderers                     |
 | `src/page.css`, `src/page.js`| Shared styles, the wordmark, the beer card, the phone menu |
-| `src/sim/`                   | The simulation, in page order: `core`, `layout`, `surface`, `pour`, `weep`, `particles`, `input`, `colour`, `tuning`, `controls` |
+| `src/sim/`                   | The simulation, in page order: `core`, `layout`, `surface`, `pour`, `weep`, `particles`, `spills`, `input`, `colour`, `tuning`, `controls` |
 | `src/splash.js`              | Drops and puddles in front of the glass, drawn on a 2D canvas |
 | `src/loop.js`                | The frame loop, the quality control and the wiring of the panel's buttons |
 | `src/bar-wood.js`            | The timber texture for the bar                           |
@@ -202,6 +202,14 @@ The **Nitro cascade** slider (`cascade`) sends that gas down the glass in waves
 and makes it take longer to clear. The Stout preset uses it. Every beer in
 `beers.json` has it at 0, so give a beer its own `cascade` if it is served on
 nitro.
+
+**Spills.** Beer that goes over the rim is thrown as strands that break into
+drops, or gathers on the lip and runs down the outside of the glass. Drops
+throw up a small crown where they land and leave wet marks, which join up when
+they touch, and a ring collects round the foot (`src/sim/spills.js`). All of it
+is drawn by `src/splash.js` for both renderers. Marks and dried trails sit on a
+layer that is repainted a few times a second, because painting them every frame
+halved the frame rate on a slow phone.
 
 **Camera.** One camera draws the whole scene. The rim and the base keep the
 openness of the reference photograph (`RIM_OPEN` and `BASE_OPEN`). The eye
