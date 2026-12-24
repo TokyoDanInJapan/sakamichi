@@ -1,0 +1,110 @@
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "{{site}}/#brewery",
+      "name": "Sakamichi Brewing",
+      "legalName": "Sakamichi Brewing LLC",
+      "alternateName": "坂道ブルイング",
+      "foundingDate": "2019-10",
+      "url": "{{site}}/",
+      "sameAs": [
+        "https://www.sakamichibrewing.com/",
+        "https://www.instagram.com/sakamichibrewing/",
+        "https://twitter.com/sakamichi_beer",
+        "https://www.facebook.com/SakamichiBrewing/",
+        "https://untappd.com/w/sakamichi-brewing/461142"
+      ]
+    },
+    {
+      "@type": "BarOrPub",
+      "name": "Sakamichi Taproom",
+      "url": "{{site}}/",
+      "image": "{{site}}/share.jpg",
+      "address": {
+        "@type": "PostalAddress",
+        "streetAddress": "Aoki Building #103, 2-6-5 Shibasakicho",
+        "addressLocality": "Tachikawa",
+        "addressRegion": "Tokyo",
+        "postalCode": "190-0023",
+        "addressCountry": "JP"
+      },
+      "hasMap": "https://www.google.com/maps/search/Sakamichi+Brewing+Tachikawa+Shibasakicho+2-6-5",
+      "parentOrganization": {
+        "@id": "{{site}}/#brewery"
+      },
+      "openingHoursSpecification": [
+        {
+          "@type": "OpeningHoursSpecification",
+          "dayOfWeek": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday"
+          ],
+          "opens": "12:00",
+          "closes": "21:00"
+        },
+        {
+          "@type": "OpeningHoursSpecification",
+          "dayOfWeek": [
+            "Friday",
+            "Saturday",
+            "Sunday"
+          ],
+          "opens": "12:00",
+          "closes": "22:00"
+        }
+      ]
+    },
+    {
+      "@type": "BarOrPub",
+      "name": "Sakamichi North",
+      "url": "{{site}}/",
+      "image": "{{site}}/share.jpg",
+      "address": {
+        "@type": "PostalAddress",
+        "streetAddress": "2-13-7 Akebonocho",
+        "addressLocality": "Tachikawa",
+        "addressRegion": "Tokyo",
+        "addressCountry": "JP"
+      },
+      "hasMap": "https://www.google.com/maps/search/Sakamichi+North+Tachikawa+Akebonocho+2-13-7",
+      "parentOrganization": {
+        "@id": "{{site}}/#brewery"
+      },
+      "openingHoursSpecification": [
+        {
+          "@type": "OpeningHoursSpecification",
+          "dayOfWeek": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday"
+          ],
+          "opens": "15:00",
+          "closes": "23:00"
+        },
+        {
+          "@type": "OpeningHoursSpecification",
+          "dayOfWeek": "Friday",
+          "opens": "15:00",
+          "closes": "00:00"
+        },
+        {
+          "@type": "OpeningHoursSpecification",
+          "dayOfWeek": "Saturday",
+          "opens": "12:00",
+          "closes": "00:00"
+        },
+        {
+          "@type": "OpeningHoursSpecification",
+          "dayOfWeek": "Sunday",
+          "opens": "12:00",
+          "closes": "23:00"
+        }
+      ]
+    }
+  ]
+}

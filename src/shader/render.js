@@ -34,27 +34,66 @@ function compile(type, src){
   const sh = gl.createShader(type);
   gl.shaderSource(sh, src);
   gl.compileShader(sh);
-  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)){
-    const log = gl.getShaderInfoLog(sh);
-    console.error("shader compile failed:", log);
-    throw new Error("shader compile failed: " + log);
-  }
   return sh;
 }
 
+/* Programs are only noted here. programsReady() builds them, after the page has
+   painted: the browser's painting waits its turn behind the compiler, whoever
+   asked for it, and on a first visit that kept the page blank for a second.
+   Their attributes are given their places, so the buffers can be set up
+   meanwhile. */
+const ATTRIBS = {aCorner: 0, aInst: 1, aMeta: 2};
+const programs = [];
 function program(vs, fs){
-  const p = gl.createProgram();
-  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
-  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  const prog = {p: null, u: {}, vs, fs, shaders: null};
+  programs.push(prog);
+  return prog;
+}
+
+function startProgram(prog){
+  const p = prog.p = gl.createProgram();
+  prog.shaders = [compile(gl.VERTEX_SHADER, prog.vs), compile(gl.FRAGMENT_SHADER, prog.fs)];
+  for (const sh of prog.shaders) gl.attachShader(p, sh);
+  for (const name in ATTRIBS) gl.bindAttribLocation(p, ATTRIBS[name], name);
   gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error("link failed: " + gl.getProgramInfoLog(p));
-  const u = {};
+}
+
+/* Check a program and look up its uniforms */
+function finishProgram({p, u, shaders}){
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)){
+    const log = [gl.getProgramInfoLog(p), ...shaders.map(sh => gl.getShaderInfoLog(sh))].filter(Boolean).join("\n");
+    throw new Error("shader program failed: " + log);
+  }
   const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < n; i++){
     const info = gl.getActiveUniform(p, i);
     u[info.name.replace("[0]","")] = gl.getUniformLocation(p, info.name);
   }
-  return {p, u};
+}
+
+/* Two frames on, the first has been painted. A tab opened in the background has
+   no frames, so a timer stands in for them. It is long in a tab on show, or it
+   would run out ahead of a slow first paint. */
+const painted = () => new Promise(done => {
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)));
+  setTimeout(done, document.hidden ? 0 : 2000);
+});
+
+/* Resolves when the shaders can be drawn with. All are started before any is
+   asked about, so a driver that compiles in parallel can. */
+let ready = false;
+async function programsReady(){
+  const par = gl.getExtension("KHR_parallel_shader_compile");
+  await painted();
+  programs.forEach(startProgram);
+  while (par && !gl.isContextLost()
+         && !programs.every(({p}) => gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR))){
+    await new Promise(r => setTimeout(r, 16));
+  }
+  if (gl.isContextLost()) return new Promise(() => {});    /* the page reloads when it returns */
+  programs.forEach(finishProgram);
+  ready = true;
+  canvas.classList.add("ready");
 }
 
 /* A simulation constant written as a GLSL float. The shaders take the JS
@@ -1377,17 +1416,15 @@ const blobData = new Float32Array(MAX_BLOBS * 4);
 const SPRITE_FLOATS = 7;            /* x, y, rx, ry, kind, alpha, far */
 const spriteData = new Float32Array(MAX_SPRITES * SPRITE_FLOATS);
 
-function instancedVAO(prog, buf, stride, layout){
+function instancedVAO(buf, stride, layout){
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
-  const corner = gl.getAttribLocation(prog.p, "aCorner");
-  gl.enableVertexAttribArray(corner);
-  gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+  gl.enableVertexAttribArray(ATTRIBS.aCorner);
+  gl.vertexAttribPointer(ATTRIBS.aCorner, 2, gl.FLOAT, false, 0, 0);
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   for (const [name, size, offset] of layout){
-    const loc = gl.getAttribLocation(prog.p, name);
-    if (loc < 0) continue;
+    const loc = ATTRIBS[name];
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, offset);
     gl.vertexAttribDivisor(loc, 1);
@@ -1399,12 +1436,12 @@ function instancedVAO(prog, buf, stride, layout){
 const blobBuf = gl.createBuffer();
 gl.bindBuffer(gl.ARRAY_BUFFER, blobBuf);
 gl.bufferData(gl.ARRAY_BUFFER, blobData.byteLength, gl.DYNAMIC_DRAW);
-const blobVAO = instancedVAO(progBlob, blobBuf, 16, [["aInst", 4, 0]]);
+const blobVAO = instancedVAO(blobBuf, 16, [["aInst", 4, 0]]);
 
 const spriteBuf = gl.createBuffer();
 gl.bindBuffer(gl.ARRAY_BUFFER, spriteBuf);
 gl.bufferData(gl.ARRAY_BUFFER, spriteData.byteLength, gl.DYNAMIC_DRAW);
-const spriteVAO = instancedVAO(progSprite, spriteBuf, SPRITE_FLOATS * 4, [["aInst", 4, 0], ["aMeta", 3, 16]]);
+const spriteVAO = instancedVAO(spriteBuf, SPRITE_FLOATS * 4, [["aInst", 4, 0], ["aMeta", 3, 16]]);
 
 /* The surface's heights: row 0 the beer, row 1 the head, each texel a column's
    height and its change per column, linearly filtered so one fetch reads between
@@ -1937,7 +1974,7 @@ function headRows(){
 }
 
 function render(){
-  if (!hArr || !gl || contextLost) return;
+  if (!hArr || !ready || contextLost) return;
   uploadHeight();
   const lr = logoRect();
 
@@ -2090,5 +2127,5 @@ function render(){
 }
 
 /* What loop.js runs: see the top of that file */
-renderer = {render, resize, buildPalette, lost: () => contextLost};
+renderer = {render, resize, buildPalette, lost: () => contextLost, ready: programsReady()};
 })();

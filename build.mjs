@@ -198,7 +198,7 @@ const PAGES = [
     file: "index.html",
     renderer: "shader",
     title: "Sakamichi Brewing",
-    description: "Splash page for a small-batch lager brewery: a pint glass that pours itself, foams, and can be sloshed with the pointer."
+    description: "Craft beer brewed in Tachikawa, west Tokyo. Opening hours, maps and the current beer list for Sakamichi Taproom and Sakamichi North."
   },
   {
     file: "canvas.html",
@@ -208,14 +208,20 @@ const PAGES = [
   }
 ];
 
+/* Where the site lives, for the addresses that must be whole: the canonical
+   link, the link preview and the taprooms' data. On Vercel it is the project's
+   production domain, so a custom domain is picked up by the next build. */
+const HOST = process.env.VERCEL_PROJECT_PRODUCTION_URL || "sakamichi-iota.vercel.app";
+const SITE = (process.env.SITE_URL || "https://" + HOST).replace(/\/+$/, "");
+
 /* Copied across as they are */
-const ASSETS = ["beers.json", "beers"];
+const ASSETS = ["beers.json", "beers", "share.jpg", "robots.txt"];
 
 /* The template language, which is all of four things, done in this order so
    nothing in an inlined file is ever read as a directive:
      <!--# note -->                   left out
      <!-- @if name --> ... <!-- @end -->  kept only for the renderer named
-     {{key}}                          the page's own value
+     {{key}}                          the page's own value, or {{site}}
      <!-- @inline path -->            the file at src/path */
 function renderPage(page){
   let html = readFileSync(join(src, "page.html"), "utf8");
@@ -225,10 +231,12 @@ function renderPage(page){
   html = html.replace(/^(<!doctype html>\n)/i, "$1" + NOTICE);
   html = html.replace(/<!-- @if (\w+) -->\n([\s\S]*?)<!-- @end -->\n/g,
                       (_, name, body) => name === page.renderer ? body : "");
-  html = html.replace(/\{\{(\w+)\}\}/g, (_, key) => {
+  const fill = text => text.replace(/\{\{(\w+)\}\}/g, (_, key) => {
+    if (key === "site") return SITE;
     if (!(key in page)) throw new Error(`page.html asks for {{${key}}}, which ${page.file} does not give`);
     return page[key];
   });
+  html = fill(html);
   html = html.replace(/<!-- @inline (\S+) -->\n/g, (_, path) => {
     const text = readFileSync(join(src, path), "utf8");
     /* The browser ends a script or style at the first closing tag it meets,
@@ -238,6 +246,7 @@ function renderPage(page){
                : path.endsWith(".js")  ? stripJs(text, path.startsWith("shader/"))
                : path.endsWith(".css") ? stripCss(text)
                : text;
+    if (path === "taprooms.json") return fill(body);
     return body.endsWith("\n") ? body : body + "\n";
   });
   const left = html.match(/<!-- @\w+[^>]*-->|\{\{\w+\}\}/);
@@ -263,7 +272,7 @@ function main(){
       clearTimeout(timer);
       timer = setTimeout(() => { try { build(); } catch (e) { console.error(e.message); } }, 80);
     };
-    for (const w of ["src", "beers", "beers.json"]) watch(join(root, w), { recursive: true }, again);
+    for (const w of ["src", ...ASSETS]) watch(join(root, w), { recursive: true }, again);
     console.log("watching src/ and the beers for changes");
   }
 }

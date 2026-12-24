@@ -23,7 +23,7 @@
   --thumb-ring:#f6f7f8;
   --btn-fg:#f6f7f8;
   --btn-bg:#0e1319;
-  --focus:#a86c12;
+  --focus:#8a5608;
   --brand:#f2e800;
   --masthead:#0e1319;
   --shadow:0 18px 40px -24px rgba(14,19,25,.45);
@@ -85,6 +85,11 @@ body{
   overflow:hidden;
   overscroll-behavior:none;
 }
+/* Read out, never seen */
+.unseen{
+  position:absolute;width:1px;height:1px;margin:-1px;padding:0;
+  overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+}
 :focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:2px}
 
 /* ------------------------------------------------------------------ *
@@ -144,11 +149,11 @@ h1 .thin{
   padding:clamp(20px,3.6vmin,48px);
   padding-top:max(clamp(20px,3.6vmin,48px),env(safe-area-inset-top));
   font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
-  font-size:9.5px;letter-spacing:.14em;line-height:2;
-  text-transform:uppercase;color:var(--ink-faint);
+  font-size:11.5px;letter-spacing:.1em;line-height:1.8;
+  text-transform:uppercase;color:var(--ink-soft);
 }
 .info p{margin:0 0 clamp(10px,1.8vmin,18px)}
-.info b{display:block;font-weight:600;letter-spacing:.18em;font-size:10px;color:var(--ink-soft)}
+.info b{display:block;font-weight:600;letter-spacing:.14em;font-size:12px;color:var(--ink-soft)}
 .info span{display:block}
 /* Each opening is its own element so a pair can show as one line or two
    without the words being written twice. Run together where there is width. */
@@ -160,7 +165,7 @@ h1 .thin{
 .info a{
   color:var(--focus);text-decoration:none;margin-left:1.4em;
   border-bottom:1px solid currentColor;
-  font-size:10.5px;letter-spacing:.16em;
+  font-size:11.5px;letter-spacing:.12em;
 }
 /* A taproom's name links to its map, in the same gold, mark at full strength. */
 .info b a.place{
@@ -176,6 +181,9 @@ h1 .thin{
   margin:0 0 clamp(12px,2vmin,20px);padding-bottom:clamp(11px,1.8vmin,16px);
   border-bottom:1px solid var(--hair-soft);
 }
+/* Between there and a full desktop the wordmark reaches nearly halfway, so the
+   corner keeps to its own half and the links take a second row. */
+@media (max-width:1100px){ .info{max-width:50vw} }
 /* Below 900px the corner is not free (the wordmark has the full width), so
    the taprooms move into the space the glass leaves: the bar top when
    upright, the right-hand side when on its side. Each taproom's name and
@@ -183,12 +191,13 @@ h1 .thin{
 @media (max-width:900px){
   .info{
     top:auto;left:0;right:0;
+    max-width:none;
     bottom:calc(clamp(16px,2.4vw,28px) + env(safe-area-inset-bottom));
     display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;
     gap:4px clamp(12px,5vw,44px);
     text-align:center;
     padding:0 clamp(10px,3vw,28px);
-    font-size:clamp(8px,2.4vw,9.5px);line-height:1.85;
+    font-size:clamp(10px,2.9vw,12px);letter-spacing:.08em;line-height:1.7;
   }
   /* The taprooms stand side by side as a pair. Stacked they ran down into
        the glass. Each keeps its own lines within its column. */
@@ -205,6 +214,11 @@ h1 .thin{
   /* The accounts are in the menu on a phone. */
   .info .social{display:none}
   .info a{margin:0 .5em}
+}
+/* Upright, the taprooms stand on the counter, and the timber is dark in both
+   themes, so the light theme's ink cannot be read on it. */
+@media (max-width:900px) and (orientation:portrait){
+  body[data-counter="wood"] .info{--ink-soft:#d5dade;--ink:#fff;--focus:#efb757}
 }
 /* On its side there is no bar top to spare but there is width, so the
    taprooms go back to the corner. */
@@ -514,6 +528,7 @@ body[data-chrome="off"] .panel-toggle{opacity:0;pointer-events:none}
 /* The beer of the moment: a two-sided card turning on its own axis. */
 .beer{
   position:fixed;z-index:2;cursor:pointer;
+  display:block;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;
   /* a third in from the right, mirroring the glass */
   left:66.7%;transform:translate(-50%,-50%);
   /* Centred in the band the taprooms and buttons leave, not on the page: page
@@ -526,7 +541,7 @@ body[data-chrome="off"] .panel-toggle{opacity:0;pointer-events:none}
   perspective:1100px;
 }
 .beer-turn{
-  width:100%;aspect-ratio:1;
+  display:block;position:relative;width:100%;aspect-ratio:1;
   transform-style:preserve-3d;
   transition:transform 1.15s cubic-bezier(.55,.06,.2,1);
   will-change:transform;

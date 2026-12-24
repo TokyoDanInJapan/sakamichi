@@ -6,8 +6,9 @@
 
 /* The house mark (logo-no-name.svg), carried here so neither page fetches it,
    with the constants of its artwork. Both renderers rasterise it themselves.
-   See logoRect for where it hangs. */
-const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1889.5428 1632.4294"><g transform="matrix(1.3333333,0,0,-1.3333333,-19.650821,2202.5766)" fill="#fff"><path d="M 123.29788,752.91372 412.78651,1306.2766 734.86356,966.86574 1003.6133,1496.6917 1330.9311,752.91372 H 740.4762 Z M 1431.8953,688.54037 1007.931,1651.9325 717.91485,1080.1818 396.70559,1418.6768 14.738226,688.54037 H 740.4762 Z"/><path d="M 14.738116,556.9782 H 1431.8942 v 64.37335 H 14.738116 Z"/><path d="M 14.738116,427.61037 H 1431.8942 v 64.37335 H 14.738116 Z"/></g></svg>`;
+   See logoRect for where it hangs. The width and height must stay: without
+   them Firefox gives the image a size of its own and draws the mark squashed. */
+const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1889.5428" height="1632.4294" viewBox="0 0 1889.5428 1632.4294"><g transform="matrix(1.3333333,0,0,-1.3333333,-19.650821,2202.5766)" fill="#fff"><path d="M 123.29788,752.91372 412.78651,1306.2766 734.86356,966.86574 1003.6133,1496.6917 1330.9311,752.91372 H 740.4762 Z M 1431.8953,688.54037 1007.931,1651.9325 717.91485,1080.1818 396.70559,1418.6768 14.738226,688.54037 H 740.4762 Z"/><path d="M 14.738116,556.9782 H 1431.8942 v 64.37335 H 14.738116 Z"/><path d="M 14.738116,427.61037 H 1431.8942 v 64.37335 H 14.738116 Z"/></g></svg>`;
 const LOGO_ASPECT = 1889.5428 / 1632.4294;
 /* The mark's bars run the full artwork width and the lowest sits on the bottom
    edge, so both renderers inset it by this in a padded bitmap, or its blur

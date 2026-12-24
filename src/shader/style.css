@@ -1,3 +1,9 @@
+/* The canvas is opaque and black until its first frame, so the page's own
+   ground shows until the shaders are ready */
+#gl{opacity:0;transition:opacity .3s ease}
+#gl.ready{opacity:1}
+@media (prefers-reduced-motion:reduce){ #gl{transition:none} }
+
 /* Shown only when WebGL2 is unavailable, and then in place of everything the
    pour would have been drawn on or tuned with */
 .nogl{

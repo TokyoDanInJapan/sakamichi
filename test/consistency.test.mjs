@@ -41,6 +41,19 @@ test("the glass and the stylesheet agree at the breakpoint itself", () => {
   assert.ok(Math.abs(s.run("G.cx") / below - 0.5) < 1e-9);
 });
 
+/* ---- The mark on the wall ---------------------------------------------------- */
+/* An SVG image with no width and height is given a size by the browser, and
+   Firefox's choice squashed the mark. */
+test("the wall logo states its size, in the proportions of its artwork", () => {
+  const sim = loadSim();
+  const tag = /^<svg [^>]*>/.exec(sim.run("LOGO_SVG"))[0];
+  const num = k => Number(new RegExp(`\\s${k}="([\\d.]+)"`).exec(tag)?.[1]);
+  const [, , vw, vh] = /\sviewBox="([^"]+)"/.exec(tag)[1].split(/\s+/).map(Number);
+  assert.equal(num("width"), vw);
+  assert.equal(num("height"), vh);
+  assert.ok(Math.abs(sim.run("LOGO_ASPECT") - vw / vh) < 1e-9);
+});
+
 /* ---- Recipes ---------------------------------------------------------------- */
 const HEX = ["beerHex", "roomHex", "auraHex"];
 const allKeys = new Set(RENDERERS.flatMap(r => recipes[r].SPECS.map(s => s.key)));
@@ -129,4 +142,31 @@ test("BEERS and the label images in beers/ are the same list", () => {
   assert.deepEqual(BEERS.filter(b => !stems.includes(b)), [], `listed, with no ${IMAGE_EXT} file`);
   assert.deepEqual(stems.filter(s => !BEERS.includes(s)), [], `a ${IMAGE_EXT} file, not listed`);
   assert.deepEqual(files.filter(f => extname(f) !== IMAGE_EXT), [], "files in beers/ that are not label images");
+});
+
+test("every beer on the card has a name to be read out", () => {
+  assert.deepEqual(BEERS.filter(b => !tuning.beers[b]?._name), []);
+});
+
+/* ---- Opening hours ----------------------------------------------------------- */
+/* The hours stand in the page and again in the data for search engines */
+test("the hours in taprooms.json are the hours on the page", () => {
+  const html = text("src/page.html").replace(/&ndash;/g, "-");
+  const places = JSON.parse(text("src/taprooms.json"))["@graph"].filter(p => p.openingHoursSpecification);
+  assert.equal(places.length, 2);
+  const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const nth = d => DAYS.findIndex(x => x.startsWith(d));
+  for (const p of places){
+    const block = new RegExp(`>${p.name}</a></b>([\\s\\S]*?)</p>`).exec(html)[1];
+    const shown = {};
+    let opens;                    /* "Fri -24:00" opens as the days before it do */
+    for (const [, a, b, o, c] of block.matchAll(/class="d">(\w{3})(?:-(\w{3}))? (\d\d:\d\d)?-(\d\d:\d\d)</g)){
+      opens = o || opens;
+      for (let i = nth(a); i <= nth(b || a); i++) shown[DAYS[i]] = `${opens}-${c.replace("24:00", "00:00")}`;
+    }
+    const data = {};
+    for (const h of p.openingHoursSpecification) for (const d of [h.dayOfWeek].flat()) data[d] = `${h.opens}-${h.closes}`;
+    assert.equal(Object.keys(shown).length, 7, p.name);
+    assert.deepEqual(data, shown, p.name);
+  }
 });

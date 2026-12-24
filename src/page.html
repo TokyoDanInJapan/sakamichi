@@ -8,6 +8,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{title}}</title>
 <meta name="description" content="{{description}}">
+<link rel="canonical" href="{{site}}/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Sakamichi Brewing">
+<meta property="og:title" content="Sakamichi Brewing">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{site}}/">
+<meta property="og:image" content="{{site}}/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A pint of Sakamichi beer on a wooden counter, beside the label of one of the beers">
+<meta name="twitter:card" content="summary_large_image">
+<!--# The taprooms for search engines. The hours are also in the markup below,
+      and a test checks that the two agree. -->
+<script type="application/ld+json">
+<!-- @inline taprooms.json -->
+</script>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1890 1633'><rect width='1890' height='1633' rx='300' fill='%23f2e800'/><g transform='translate(189,163) scale(0.8)'><g transform='matrix(1.3333333,0,0,-1.3333333,-19.650821,2202.5766)' fill='%230a0707'><path d='M 123.29788,752.91372 412.78651,1306.2766 734.86356,966.86574 1003.6133,1496.6917 1330.9311,752.91372 H 740.4762 Z M 1431.8953,688.54037 1007.931,1651.9325 717.91485,1080.1818 396.70559,1418.6768 14.738226,688.54037 H 740.4762 Z'/><path d='M 14.738116,556.9782 H 1431.8942 v 64.37335 H 14.738116 Z'/><path d='M 14.738116,427.61037 H 1431.8942 v 64.37335 H 14.738116 Z'/></g></g></svg>">
 <style>
 <!-- @inline page.css -->
@@ -57,12 +73,15 @@
 </header>
 
 <canvas class="splash" aria-hidden="true"></canvas>
-<div class="beer" aria-label="Beer of the moment">
-  <div class="beer-turn">
+<!--# The button's name carries the beer (nameBeer in page.js), so the two
+      pictures, one of them always facing away, stay silent. -->
+<button class="beer" type="button" aria-label="Show another beer">
+  <span class="beer-turn">
     <img class="beer-face" alt="" decoding="async">
     <img class="beer-face back" alt="" decoding="async">
-  </div>
-</div>
+  </span>
+</button>
+<p class="unseen" id="beerSaid" role="status"></p>
 
 <aside class="info" aria-label="Taprooms">
   <p class="social">
