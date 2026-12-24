@@ -1417,7 +1417,7 @@ function drawGlass(ctx){
 
   /* Foam over the lip, running down the outside. It goes on after the glass
      and the condensation, whose beads a run of foam covers. One outline per
-     ribbon, as two overlapping fills at this alpha would seam. */
+     run, as two overlapping fills at this alpha would seam. */
 /* Called twice: ribbons on the back of the glass are painted with the room,
    before the beer, and those on the front with the glass. A far ribbon is
    seen through the beer, which decides how much shows. On the near sheet it
@@ -1431,7 +1431,7 @@ function paintRibbons(ctx, wantFar){
     if (a <= 0.01) continue;
     /* edge-on where the glass turns away, as the beads are */
     const fs = Math.max(0.3, Math.abs(c));
-    const steps = 18;
+    const steps = 30;
     const px = [], py = [], pw = [];
     for (let i = 0; i <= steps; i++){
       const t = i / steps;
@@ -1439,13 +1439,24 @@ function paintRibbons(ctx, wantFar){
       const hw = halfAt(h);
       /* it wanders as it goes, pinned where it leaves the collar so its root does
                not shift */
-      const sway = Math.sin(t * 4.1 + d.wob) * d.wobA * t;
+      const sway = ribbonSway(d, t);
       px.push(G.cx + hw * s + sway * fs);
       py.push(h + ryAt(h) * hw * c);
       pw.push(Math.max(0.35, ribbonHalf(d, t) * fs));
     }
+    /* A streak of beer with foam in it, so how solid it is changes on the way down:
+       thick where it came over and behind the foot, and between them nearly clear
+       in places. The shader has this as runFoam. */
+    const len = (d.h - d.top) / G.scale;
+    const foamy = ctx.createLinearGradient(0, py[0], 0, Math.max(py[0] + 1, py[steps] + d.r));
+    for (let i = 0; i <= steps; i++){
+      const s = len * i / steps, b = len - s, foot = 1 - ease((b - 10) / 42);
+      const n = 0.5 * Math.sin(s / 9 + d.wob * 5) + 0.5 * Math.sin(s / 3.7 + d.wob * 11);
+      const f = 0.12 + 0.52 * foot + 0.55 * (1 - ease((s - 2) / 24)) + n * 0.32;
+      foamy.addColorStop(i / steps, pal.foam.replace(")", ` / ${(0.16 + 0.78 * ease(f / 0.75)).toFixed(3)})`));
+    }
     ctx.globalAlpha = a * weepAlpha();
-    ctx.fillStyle = pal.foam;
+    ctx.fillStyle = foamy;
     ctx.beginPath();
     for (let i = 0; i <= steps; i++){
       if (i) ctx.lineTo(px[i] - pw[i], py[i]); else ctx.moveTo(px[i] - pw[i], py[i]);
@@ -1476,25 +1487,19 @@ function paintRibbons(ctx, wantFar){
     for (let i = 0; i <= aSteps; i++){
       const x = px[0] + pw[0] - 2 * pw[0] * i / aSteps;
       const u = clamp((x - G.cx) / rRx, -1, 1);
-      ctx.lineTo(x, rCy + side * (rRy * Math.sqrt(1 - u * u) - 0.5 * G.scale));
+      /* in front it crosses the ring of the rim, from the head it is part of */
+      const disc = Math.sqrt(1 - u * u);
+      ctx.lineTo(x, side > 0 ? rCy + rRy * RIM_INNER * disc - 3 * G.scale : rCy - rRy * disc + 0.5 * G.scale);
     }
     ctx.closePath();
     ctx.fill();
-
-    /* The light runs down the standing edge only once there is one, or on a
-           thread it is the whole ribbon and reads as a scratch. */
-    if (pw[0] > 2.2){
-      ctx.globalAlpha = a * 0.32 * weepAlpha();
-      ctx.strokeStyle = "rgba(255,255,255,.55)";
-      ctx.lineWidth = Math.max(0.6, pw[0] * 0.34);
-      ctx.beginPath();
-      for (let i = 0; i <= steps; i++){
-        if (pw[i] < 1.1) break;
-        const hx = px[i] - pw[i] * 0.42;
-        if (i) ctx.lineTo(hx, py[i]); else ctx.moveTo(hx, py[i]);
-      }
-      ctx.stroke();
-    }
+    /* and a line of light down the side the light is on, as it is wet */
+    ctx.globalAlpha = a * 0.26 * weepAlpha();
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = Math.max(0.6, 0.8 * G.scale);
+    ctx.beginPath();
+    for (let i = 1; i <= steps; i++) ctx[i > 1 ? "lineTo" : "moveTo"](px[i] - pw[i] * 0.48, py[i]);
+    ctx.stroke();
 
     /* What got all the way down runs off the glass and lies on the bar. Only the
            half that has cleared the foot shows, so the puddle is clipped to
@@ -1624,12 +1629,11 @@ function drawDetail(){
   const colRy = G.topHalf * G.ryTop;
   const colCy = G.top + colRy;
   const colRx = halfAt(colCy);
-  const colDeep = weepDeep();
   const colSteps = 48;
   /* The hem holds until the foam is over the lip's ring (see weepRun); reach
        and tongues are held back together so it leaves as one hem. */
   const runOut = weepRun();
-  const hemAt = th => colCy + runOut * (weepHem + weepDrape * collarDrape(th));
+  const hemAt = th => colCy + runOut * Math.max(0, collarDrop(th));
   const showCollar = collar > 0.012 && creep > 0.004;
   const hemWalk = ctx => {
     ctx.beginPath();

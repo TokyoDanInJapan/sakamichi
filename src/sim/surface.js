@@ -146,6 +146,10 @@ function stepHeadSurface(dt){
     const d = v - headBlend[i];
     const t = clamp(Math.abs(d) / reach, 0, 1);
     headBlend[i] += d * Math.min(1, near + (far - near) * t * t);
+    /* It lags the beer but still lies on it: thrown hard, the beer fell away from
+       under it and left a gap */
+    const slack = 0.07 * G.topHalf;
+    headBlend[i] = clamp(headBlend[i], v - slack, v + slack);
     headArr[i] = headBlend[i];
   }
 }
@@ -185,8 +189,8 @@ function backY(x){ const p = surfaceAndDy(x); return p[0] - p[1]; }
    taller one reads as a bubble blown over the glass. So the plane is the rim's
    ellipse, with a low mound over it that holds its height across and turns
    down only at the walls. */
-const HEAD_LIFT = 0.55;                 /* of a rim's depth, over the middle */
-const HEAD_MOUND = 6;                   /* how square its shoulders are: the power of |u| */
+const HEAD_LIFT = 0.80;                 /* of a rim's depth, over the middle */
+const HEAD_MOUND = 2.6;                 /* how square its shoulders are: the power of |u| */
 /* The shader's copy (GLSL_HEAD in shader/render.js) is written from
    HEAD_LIFT and HEAD_MOUND. */
 function headCapY(u, extra){
@@ -197,16 +201,42 @@ function headCapY(u, extra){
                          - (rimRy + (extra || 0)) * disc;
 }
 
+/* How far the head is thrown about, 0 still to 1 in a hard slosh: the raft's fall
+   across the glass, followed so that it comes up with the wave and dies down after
+   it. A still head is as it was poured. */
+let headStir = 0;
+function stepStir(dt){
+  let lo = 0, hi = 0;
+  if (N && headArr){ lo = Infinity; hi = -Infinity; for (let i = 0; i < N; i++){ lo = Math.min(lo, headArr[i]); hi = Math.max(hi, headArr[i]); } }
+  const want = clamp(((hi - lo) / Math.max(1, G.topHalf) - 0.12) / 0.7, 0, 1);
+  headStir += (want - headStir) * Math.min(1, dt * (want > headStir ? 7 : 1.6));
+}
+/* The top of a head that is moving, from where its wave would have it and the most
+   it may stand (y down, so the lower of the two is the greater). At rest that is
+   all it is. Thrown about, the two crossed at a sharp corner over an even slab, a
+   wedge of cheese, so the corner is rounded off, the more the harder it is thrown,
+   and the foam bunches thick and thin along the raft it rides on. HEAD_ROUND is of
+   the glass's half width and HEAD_BUNCH of the head's depth. The shader's headTopAt
+   is written from these. */
+const HEAD_ROUND = 0.55, HEAD_BUNCH = 0.20;
+function headShape(wave, cap, u){
+  const k = Math.max(0.01, headStir * HEAD_ROUND * G.topHalf);
+  const h = Math.max(0, 1 - Math.abs(wave - cap) / k);
+  const lumps = 0.55 * Math.sin(u * 4.3 + 0.9) + 0.30 * Math.sin(u * 9.1 + 2.6) + 0.15 * Math.sin(u * 17.0 + 4.0);
+  return Math.max(wave, cap) + h * h * k * 0.25
+       + headStir * HEAD_BUNCH * headBand() * lumps * (1 - Math.pow(Math.abs(u), 4));
+}
+
 function headTopAt(x){
   const u = clamp((x - G.cx) / Math.max(1, innerHalfAt(G.inTop)), -1, 1);
   let back;
   if (!N || !headArr) back = backY(x);
   else { const v = colAtX(x); back = headAtU(v) - dyAtU(v, sampleU(v)); }
-  return Math.max(back - headBand(), headCapY(u, 0));
+  return headShape(back - headBand(), headCapY(u, 0), u);
 }
 function colHeadTop(i){
   const u = clamp((colX(i) - G.cx) / Math.max(1, innerHalfAt(G.inTop)), -1, 1);
-  return Math.max(colHeadY(i) - colDy(i) - headBand(), headCapY(u, 0));
+  return headShape(colHeadY(i) - colDy(i) - headBand(), headCapY(u, 0), u);
 }
 
 /* The head is as deep as it is asked to be and is not capped by the room under
@@ -625,15 +655,22 @@ function spillOverRim(dt){
        does not change it. */
     if (fy < rimY - f.r * 0.4 && Math.abs(f.x - G.cx) > hwRim * 0.62
         && Math.random() < dt * 2.4){
-      foamLost += f.r * f.r * Math.PI;
-      spillFoam(f.x, f.r);
       /* Some is thrown instead of hanging on, leaving by the same two sides. This
          needs the beer itself coming up to the lip, since foam proud of a brimful
          glass creeps down and is not flung. On a flat chance an untouched glass
          would drop beads on the counter with its beer far down the bore. */
       const lipReach = 30 * G.scale;
-      const surge = clamp((rimY - beer + lipReach) / lipReach, 0, 1);
-      if (surge > 0 && Math.random() < 0.55 * surge){
+      /* and it needs the beer to be up, not only high: under a shallow head it stands
+         that near the lip when it is still */
+      const heave = clamp((restSurfaceY() - sp[0]) / (8 * G.scale), 0, 1);
+      const surge = clamp((rimY - beer + lipReach) / lipReach, 0, 1) * heave;
+      /* and with no surge under it a proud head keeps its foam, unless it is set to
+         slump over the lip by itself */
+      const goes = Math.max(surge, slumps());
+      if (Math.random() >= goes) continue;
+      foamLost += f.r * f.r * Math.PI;
+      spillFoam(f.x, f.r);
+      if (surge > 0 && Math.random() < 0.55 * surge / goes){
         const base = Math.asin(clamp((f.x - G.cx) / hwRim, -1, 1));
         const th = (Math.random() < 0.5 ? base : Math.PI - base) + rand(-0.9, 0.9);
         const deep = Math.cos(th), across = Math.sin(th);

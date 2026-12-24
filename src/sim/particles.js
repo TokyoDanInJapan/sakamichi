@@ -210,6 +210,7 @@ function updateBubbles(dt){
 
 function updateFoam(dt){
   stepHeadSurface(dt);
+  stepStir(dt);
   stepCrest(dt);
   const depth = cfg.headDepth / 100;
   const churn = cfg.foamChurn / 100;

@@ -116,6 +116,7 @@ uniform vec4  uGlassA;   // cx, top, bottom, height
 uniform vec4  uGlassB;   // topHalf, botHalf, wall, baseH
 uniform vec4  uGlassC;   // (unused), interiorTop, interiorBottom, rimRatio
 uniform vec2  uRyLin;    // ellipse openness as a line in y: slope, intercept
+uniform float uStir;     // how far the head is thrown about (headStir, surface.js)
 uniform float uAge;      // the head's age, 0 fresh to 1 old (headOld, pour.js)
 uniform vec4  uPour;     // the stream's strength and x; the cloud and how far it has cleared
 
@@ -204,40 +205,60 @@ vec2 vogel(int i, int n, float phi){
 }
 `;
 
-/* Foam as bubbles packed against each other. foamTex gives how light it is at a
-   point (about 0, plus and minus) and the glint on its bubbles. Two sizes: fine
-   where the foam is fresh and wet, coarse where it has drained, in patches, as
-   old foam goes. p is in house px. Needs GLSL_NOISE before it. */
+/* Foam: round bubbles of every size in a fine cream. Each is a dome with a lit
+   side, a dark line where it sinks into the rest, the light it passes gathered on
+   the far side, and a glint. foamTex gives how light the foam is at a point (about
+   0, plus and minus) and the glint. Coarse foam has more of the larger ones, in
+   patches, as old foam goes. p is in house px, L points to the light on screen and
+   res is device pixels to a house px. Needs GLSL_NOISE before it. */
 const GLSL_CELLS = `
-/* Two numbers a cell, better mixed than hash21, whose pattern shows as a grid
-   when the cells are a few pixels wide */
-vec2 hash22(vec2 p){
-  vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.xx + q.yz) * q.zy);
+vec4 hash42(vec2 p){
+  vec4 q = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099));
+  q += dot(q, q.wzxy + 33.33);
+  return fract((q.xxyz + q.yzzw) * q.zywx);
 }
-/* the distance to the nearest bubble's middle, and to the wall it shares with
-   the next one */
-vec2 cells(vec2 p){
+/* The bubble standing highest over p, one or none to a cell: where p is on it (from
+   -1 to 1 each way) and how far up its dome, 0 where there is none */
+vec3 dome(vec2 p, float keep, float least, float most){
   vec2 i = floor(p), f = fract(p);
-  float a = 8.0, b = 8.0;
+  vec3 best = vec3(0.0);
+  float top = 0.0;
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){
     vec2 g = vec2(float(x), float(y));
-    float d = length(g + 0.05 + 0.9 * hash22(i + g) - f);
-    if (d < a){ b = a; a = d; } else if (d < b) b = d;
+    vec4 h = hash42(i + g);
+    if (h.z > keep) continue;
+    float r = mix(least, most, h.w * h.w);
+    vec2 v = (f - g - 0.1 - 0.8 * h.xy) / r;
+    float z = 1.0 - dot(v, v);
+    if (z > 0.0 && z * r > top){ top = z * r; best = vec3(v, z); }
   }
-  return vec2(a, b - a);
+  return best;
 }
-vec2 foamTex(vec2 p, float coarse){
-  p += 2.2 * vec2(vnoise(p * 0.11), vnoise(p * 0.11 + 31.0));
-  float patchy = smoothstep(0.62, 0.30, vnoise(p * 0.045 + 3.0) + 0.45 - coarse * 0.75);
-  vec2 fine = cells(p * 0.40);
-  float tone  = (0.42 - fine.x) * 0.16 - (1.0 - smoothstep(0.02, 0.22, fine.y)) * 0.045;
-  if (patchy < 0.01) return vec2(tone, 0.0);
-  vec2 big  = cells(p * 0.135 + 7.0);
-  float toneB = (0.46 - big.x) * 0.22 - (1.0 - smoothstep(0.02, 0.16, big.y)) * 0.13;
-  float glint = smoothstep(0.20, 0.0, big.x) * patchy;
-  return vec2(tone * (1.0 - patchy * 0.6) + toneB * patchy, glint);
+vec2 lit(vec3 b, vec2 L){
+  float d = sqrt(max(0.0, 1.0 - b.z)), side = dot(b.xy, L);
+  float tone = 0.095 * side
+             + 0.12 * smoothstep(0.45, 0.85, d) * max(-side, 0.0)
+             - 0.11 * smoothstep(0.76, 1.0, d) * (1.0 - 0.45 * max(side, 0.0));
+  return vec2(tone, 1.0 - smoothstep(0.06, 0.30, length(b.xy - L * 0.48)));
+}
+vec2 foamTex(vec2 p, float coarse, vec2 L, float res){
+  p += 2.6 * vec2(vnoise(p * 0.09), vnoise(p * 0.09 + 31.0));
+  float patchy = smoothstep(0.66, 0.24, vnoise(p * 0.045 + 3.0) + 0.45 - coarse * 0.75);
+  /* the cream: smaller than can be made out, unless there are pixels to show it */
+  vec2 t = vec2((vnoise(p * 0.55) - 0.5) * 0.07, 0.0);
+  /* the least of them first, and each larger size standing over it */
+  float seen = smoothstep(1.0, 2.2, res);
+  vec3 b = dome(p * 0.40, 0.55 + 0.40 * patchy, 0.28, 0.62);
+  if (b.z > 0.0) t = mix(t, lit(b, L) * vec2(0.80, 0.55), 0.45 + 0.55 * seen);
+  float keep = 0.16 + 0.66 * patchy;
+  b = dome(p * 0.165 + 7.0, keep, 0.22, 0.60);
+  if (b.z > 0.0) t = lit(b, L);
+  /* and here and there one that has swallowed its neighbours */
+  if (coarse > 0.35){
+    b = dome(p * 0.075 + 23.0, 0.18 * patchy * smoothstep(0.35, 0.9, coarse), 0.22, 0.46);
+    if (b.z > 0.0) t = lit(b, L) * vec2(1.25, 1.0);
+  }
+  return t;
 }
 `;
 
@@ -278,7 +299,14 @@ float headCap(float x, float lipCy, float rry){
    the crown over the lip, whichever is higher. Takes x so that a neighbouring
    column can be asked for (see the slope in FS_FOAM). */
 float headTopAt(float x, float lipCy, float rry, float bandPx){
-  float top = max(headSurfaceAt(x) - ellipseDy(x) - bandPx, headCap(x, lipCy, rry));
+  /* headShape in the simulation */
+  float wave = headSurfaceAt(x) - ellipseDy(x) - bandPx, cap = headCap(x, lipCy, rry);
+  float k = max(0.01, uStir * ${glf(HEAD_ROUND)} * GTH);
+  float h = max(0.0, 1.0 - abs(wave - cap) / k);
+  float u = clamp((x - GCX) / max(1.0, innerHalfAt(GINTOP)), -1.0, 1.0);
+  float lumps = 0.55 * sin(u * 4.3 + 0.9) + 0.30 * sin(u * 9.1 + 2.6) + 0.15 * sin(u * 17.0 + 4.0);
+  float top = max(wave, cap) + h * h * k * 0.25
+            + uStir * ${glf(HEAD_BUNCH)} * bandPx * lumps * (1.0 - pow(abs(u), 4.0));
   /* An old head has sunk here and there. It only ever goes down. */
   float s = (x - GCX) / GTH;
   return top + uAge * bandPx * 0.30 * smoothstep(0.35, 0.85, 0.65 * vnoise(vec2(s * 3.3 + 5.0, 1.0))
@@ -304,8 +332,8 @@ const GLSL_CONTACT = `
    under it both read it, so the shadow follows the edge. */
 float contactWander(vec2 px){
   float wallGap = max(0.0, innerHalfAt(px.y) - abs(px.x - GCX));
-  return uScale * (1.6 * (vnoise(vec2((px.x - GCX) / uScale * 0.30, 7.0)) - 0.5)
-                 + 0.8 * (vnoise(vec2((px.x - GCX) / uScale * 0.95, 3.0)) - 0.5)
+  return uScale * (1.2 * (vnoise(vec2((px.x - GCX) / uScale * 0.13, 7.0)) - 0.5)
+                 + 0.4 * (vnoise(vec2((px.x - GCX) / uScale * 0.95, 3.0)) - 0.5)
                  - 1.6 * exp(-wallGap / (2.5 * uScale)));
 }
 `;
@@ -338,6 +366,10 @@ vec4 beerAt(vec2 px){
   float fxn = clamp((px.x - GCX) / max(ihb, 1.0), -1.0, 1.0);
   float floorY = GINBOT + uRyKs.y * ihb * sqrt(1.0 - fxn * fxn);
   bool inWalls = abs(px.x - GCX) < ih + 1.0 && px.y < floorY + 1.5 && px.y > GTOP;
+  /* Above the widest of the rim there is no wall to hold it, only the mouth, which
+     runs away behind: held to the wall's width it stood over the lip as a block */
+  float lipRy = GTH * GRYK, over = clamp((GTOP + lipRy - px.y) / max(1.0, lipRy), 0.0, 1.0);
+  inWalls = inWalls && abs(px.x - GCX) < innerHalfAt(GTOP + lipRy) * sqrt(1.0 - over * over) + 1.0;
 
   if (inWalls && uLevel > 0.002 && px.y > top - 1.5){
     float d = max(px.y - top, 0.0);
@@ -726,6 +758,8 @@ void main(){
 const FS_BAND = `#version 300 es
 precision highp float;
 ${GLSL_GLASS}
+${GLSL_NOISE}
+${GLSL_HEAD}
 uniform float uBand, uTime;
 out vec4 frag;
 
@@ -745,7 +779,11 @@ void main(){
   float back = headSurfaceAt(px.x) - ellipseDy(px.x);
   float front = headSurfaceAt(px.x) + ellipseDy(px.x);
   float b = uBand * bandShape(px.x);
-  float dens = smoothstep(back - b - 2.5, back - b + 2.5, px.y)
+  /* Thrown about, it has the shape the head has then (headTopAt): left on its own
+     it stood outside that and drew the slab back in */
+  float rry = GTH * GRYK;
+  float top = mix(back - b, headTopAt(px.x, GTOP + rry, rry, uBand), smoothstep(0.0, 0.25, uStir));
+  float dens = smoothstep(top - 2.5, top + 2.5, px.y)
              * (1.0 - smoothstep(front + 1.0, front + 7.0, px.y));
   frag = vec4(dens * 0.68, 0.0, 0.0, 1.0);
 }`;
@@ -978,7 +1016,18 @@ void main(){
   float gTop  = (headTopAt(px.x + 1.0, lipCy, rry, uBandPx)
                - headTopAt(px.x - 1.0, lipCy, rry, uBandPx)) * 0.5;
   float dTop  = (px.y - headTop) * inversesqrt(1.0 + gTop * gTop);
-  float body  = smoothstep(0.0, 2.0, smin(dTop, dWall, 3.0 * uScale));
+  /* Over the lip a thrown head is rounded right off where its slope meets the crown.
+     Under it the wall holds the foam square. */
+  float thrown = smoothstep(0.0, 0.25, uStir);
+  float turn  = 3.0 * uScale + uStir * 0.40 * GTH * smoothstep(0.0, 0.9, up / max(1.0, rry));
+  float inHead = smin(dTop, dWall, turn);
+  /* but never so far that the beer is bare: it is covered to its back edge, and a
+     little over */
+  float bed = px.y - (headSurfaceAt(px.x) - ellipseDy(px.x)) + 0.35 * uBandPx;
+  /* (joined smoothly, or the two outlines cross in a nick) */
+  float cover = smin(bed, dWall, 3.0 * uScale + 0.25 * uStir * uBandPx);
+  inHead = mix(inHead, max(inHead, -smin(-inHead, -cover, 1.0 + 0.45 * uBandPx)), thrown);
+  float body  = smoothstep(0.0, 2.0, inHead);
   float f = max(mix(fs, fb, 0.8), body);
   float grain = vnoise(px * 0.9 + vec2(uTime * 0.04, 0.0));
   float mask = smoothstep(0.185, 0.245, f + (grain - 0.5) * 0.035);
@@ -990,6 +1039,9 @@ void main(){
      On a curve, not a slope, so the lean is nothing at the rim and gathers as it
      climbs. Leaned, not domed: a dome cuts away a crest that rides one wall. */
   mask *= smoothstep(0.0, 1.5, dWall);
+  /* and thrown about, the blobs may stand over the body's outline but not fill in
+     the corner it has had taken off */
+  mask *= mix(1.0, smoothstep(0.0, 1.5, inHead + 4.0 * uScale * smoothstep(0.45, 1.0, fs)), thrown);
 
   /* The head floats on the beer, so it ends on the near arc of the surface.
      Letting it out past that drew an underside flatter than the surface beneath. */
@@ -1014,39 +1066,49 @@ void main(){
                      + vec3(-fx, -fy, 0.0) * uRelief * 30.0 * edgeW);
 
   vec3 L = normalize(vec3(uLightDir, 0.85));
-  float dif = 0.58 + 0.34 * max(dot(nrm, L), 0.0);
 
-  float cells = vnoise(px * 0.16 + vec2(uTime * 0.05, 0.0)) * 0.7
-              + vnoise(px * 0.45 - vec2(0.0, uTime * 0.08)) * 0.3;
-  dif *= 0.90 + cells * 0.20;
-
-  /* Pores: fine where the foam is young and wet, coarser where it has drained.
-     uCoarse carries the style — a pilsner stays tight, a bock opens up */
-  float pf = mix(1.5, 0.6, uCoarse) * mix(1.2, 0.75, tH);
-  float pores  = vnoise(px * 0.85 * pf + vec2(uTime * 0.03, 0.0));
-  float pores2 = vnoise(px * 1.90 * pf + vec2(0.0, uTime * 0.02));
-  dif *= 1.0 - smoothstep(0.60, 0.95, pores) * (0.12 + uCoarse * 0.10 + tH * 0.05)
-             - smoothstep(0.68, 0.98, pores2) * 0.05;
+  /* A head is lit as a body before it is lit as bubbles. Seen from a little
+     above, it has two faces. Its top is open to the air and takes the light
+     full on. Its side is seen through the glass: it turns away with the wall
+     to either hand, stands in the shade of the lip, and is the darker of the
+     two. One even tone over both made the head a cut-out, and no grain on a
+     cut-out makes it foam. The two meet on the near arc of the head's own
+     top, or of the lip when the head stands proud of it. */
+  float topY  = max(headSurfaceAt(px.x) - uBandPx, lipCy) + rry * sqrt(max(0.0, 1.0 - nxh * nxh));
+  float onTop = 1.0 - smoothstep(topY - 1.5 * uScale, topY + 1.5 * uScale, px.y);
+  /* Held to the head, so the mounds ride with it */
+  vec2 hp = vec2(nxh * ihLip, px.y - front) / uScale;
+  float mound = vnoise(hp * 0.050 + 11.0) * 0.65 + vnoise(hp * 0.130 + 3.0) * 0.35 - 0.5;
+  /* The top falls away behind its own edge, which is what draws that edge
+     against a pale room: without it a white head has no outline at all. */
+  /* Only where that edge is the outline: a lump standing over it goes on up, and
+     the shade drew a step across the head where the two met. */
+  float brow = (1.0 - smoothstep(0.0, 9.0 * uScale, mix(dTop, inHead, thrown))) * (1.0 - smoothstep(0.22, 0.75, mix(fs, fb, 0.8)));
+  float sTop  = 0.97 + 0.05 * nxh * uLightDir.x - 0.13 * brow * brow + 0.10 * mound;
+  float under = exp(-max(px.y - topY, 0.0) / (5.0 * uScale));
+  float sSide = 0.86 + 0.07 * nxh * uLightDir.x - 0.20 * nxh * nxh
+              - 0.10 * under + 0.05 * mound;
+  float dif = mix(sSide, sTop, onTop);
+  /* and the relief of the outline, where a crest or a blob stands off the body */
+  dif += 0.34 * (dot(nrm, L) - dot(normalize(vec3(0.50 * nxh, -0.65 * crown, 1.0)), L));
 
   /* The bubbles themselves, held to the raft so they ride with it. Towards the
      sides they are seen edge-on through the curve of the glass and close up. */
   float hx = nxh * (1.0 + 0.30 * nxh * nxh);
   vec2 ft = foamTex(vec2(hx * ihLip, px.y - front) / uScale,
-                    clamp(tH * 0.35 + uCoarse * 0.40 + uAge * 0.55, 0.0, 1.0));
-  dif += ft.x * 0.95;
-  float pip = ft.y;
+                    clamp(tH * 0.35 + uCoarse * 0.40 + uAge * 0.55, 0.0, 1.0), uLightDir, uScale * uDpr);
+  /* Pressed against the glass they are flat, and show less than on the open top */
+  dif += ft.x * mix(1.0, 1.5, onTop);
+  float pip = ft.y * mix(0.5, 1.0, onTop);
 
   vec3 base = mix(uFoamWet, uFoam, smoothstep(0.0, 0.32, tH));
-  vec3 col = mix(uFoamShade, base, clamp(dif, 0.0, 1.0));
-
-  col *= 0.88 + 0.12 * smoothstep(0.16, 0.40, f);
+  vec3 col = mix(uFoamShade, base, clamp(dif, 0.0, 1.04));
 
   vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
   /* The highlights roll off towards white and cannot pass it, so the crown
      keeps its tone under them */
   float spec = pow(clamp(dot(nrm, H), 0.0, 1.0), 26.0) * uGloss * mix(0.6, 0.25, tH)
-             + smoothstep(0.82, 0.99, pores2) * uGloss * 0.12
-             + pip * (0.04 + uGloss * 0.10);
+             + pip * (0.16 + uGloss * 0.30);
   col = mix(col, vec3(0.98), 1.0 - exp(-spec));
 
   /* Soaked as deep as the head stands in the beer: the surface lens's depth at
@@ -1071,6 +1133,7 @@ ${GLSL_NOISE}
 ${GLSL_HEAD}
 uniform vec3 uEdge, uLight, uBeerGlow;
 uniform float uDark, uLightX, uLevel, uBandPx, uBeerSolid;
+uniform sampler2D uField;    // the head's density, as FS_FOAM reads it
 /* How plainly the glass is drawn. The silhouette, tint, rim ellipses, lip light,
    wall lines, floor and standing ring fade together. The wall reflections and
    base light do not: they are light on the glass, not lines saying it is there. */
@@ -1281,7 +1344,9 @@ void main(){
      fills: a separate dome disagrees with the field at the walls and bit a dark
      comma out of the head at either side of the lip. */
   if (px.y < rimTanY && uLevel > 0.001 && abs(px.x - GCX) <= innerHalfAt(rimTanY))
-    a *= 1.0 - smoothstep(headTop - 1.0, headTop + 2.0, px.y);
+    /* and the foam's own field, for the lumps that stand over that outline */
+    a *= 1.0 - max(smoothstep(headTop - 1.5, headTop + 0.5, px.y),
+                   smoothstep(0.17, 0.24, texture(uField, vec2(px.x / uRes.x, 1.0 - px.y / uRes.y)).r));
 
   if (a <= 0.003) discard;
   frag = vec4(col, clamp(a, 0.0, 1.0));
@@ -1307,6 +1372,7 @@ uniform float uWeepPart;     // 0: what runs down the back of the glass, drawn
                              //    before the beer so the pour stands in front
                              //    of it; 1: everything else, drawn after
 uniform float uScale, uTime, uCoarse, uWeepA;
+uniform vec2  uLightDir;
 uniform int   uRibN;
 uniform vec4  uRibA[6];      // th, top, bottom h, shoulder width
 uniform vec4  uRibB[6];      // bead r, wob, wobA, pool
@@ -1318,26 +1384,33 @@ uniform vec3  uDrapeP;
 uniform vec4  uDrapeG;       // depths, and the level part in w
 out vec4 frag;
 
-/* The hem hangs in tongues, and is closed off at the two sides where the glass
-   turns away and the collar is edge on. This is collarDrape in the simulation
-   (weep.js), with its constants. */
+/* The hem hangs in two or three tongues with bare lip between, and none at the
+   two sides where the glass turns away. This is collarDrape in the simulation
+   (weep.js), with its constants: a tongue's share of the full depth, or below
+   nought how far the hem is lifted clear of the lip. */
 float drape(float th){
   float v = uDrapeG.w;
   v += uDrapeG.x * sin(th * uDrapeF.x + uDrapeP.x);
   v += uDrapeG.y * sin(th * uDrapeF.y + uDrapeP.y);
   v += uDrapeG.z * sin(th * uDrapeF.z + uDrapeP.z);
-  return clamp(v, ${glf(DRAPE_LEAST)}, 1.0) * min(1.0, abs(cos(th)) * ${glf(DRAPE_SIDES)});
+  float t = v - ${glf(DRAPE_CUT)} - ${glf(DRAPE_SHY)} * (1.0 - min(1.0, abs(cos(th)) * ${glf(DRAPE_SIDES)}));
+  float r = length(vec2(t, ${glf(DRAPE_EASE)}));
+  float x = 1.0 - min(1.0, 0.5 * (r + t) * ${glf(DRAPE_FULL)});
+  return 1.0 - x * x - min(1.0, 0.5 * (r - t) * ${glf(DRAPE_BARE)});
 }
 
 float rimRy(){ return GTH * GRYK; }
 float rimCy(){ return GTOP + rimRy(); }
 
+/* collarDrop in the simulation, and the hem's ragged edge */
 float hemH(float th){
+  float d = drape(th);
   /* ragged by a bubble or two along the edge, fixed to the glass */
   float rag = 5.0 * (vnoise(vec2(th * 5.0 + uDrapeP.x, 1.0)) - 0.5)
-            + 3.0 * (vnoise(vec2(th * 17.0 + uDrapeP.y, 5.0)) - 0.5);
-  return rimCy() + uWeepRun * (uWeep.z + uWeep.w * drape(th)
-                               + rag * uScale * min(1.0, abs(cos(th)) * 3.0));
+            + 2.0 * (vnoise(vec2(th * 17.0 + uDrapeP.y, 5.0)) - 0.5);
+  float drop = d > 0.0 ? d * (uWeep.z + uWeep.w) * ${glf(DRAPE_DEEP)} + rag * uScale * min(1.0, d * 4.0)
+                       : d * (rimRy() * ${glf(1 - RIM_INNER)} + 6.0 * uScale);
+  return rimCy() + uWeepRun * drop;
 }
 vec2 hemPt(float th){ return conePoint(hemH(th), th); }
 
@@ -1349,12 +1422,32 @@ float heightAtY(float y, float th){
   return h;
 }
 
-/* Widest at the lip, thin down the middle, swelling into the bead that does the
-   pulling. This is ribbonHalf in the simulation (weep.js). */
-float ribbonHalf(float w, float r, float t){
-  float tail = w * (${glf(RIBBON_TAIL)} + ${glf(RIBBON_TAPER)} * pow(1.0 - t, ${glf(RIBBON_TAPER_POW)}));
-  float bead = r * clamp((t - ${glf(RIBBON_BEAD_FROM)}) / ${glf(RIBBON_BEAD_OVER)}, 0.0, 1.0);
-  return max(tail, bead);
+/* How wide a run is, and how far it has wandered. These are ribbonHalf
+   and ribbonSway in the simulation (weep.js). len is how long it is, wob its own
+   number. */
+float ribbonHalf(float w, float r, float t, float len, float wob){
+  float s = t * len / uScale;
+  float film = w * ${glf(RIBBON_FILM)} * (1.0 + 0.18 * sin(s / 17.0 + wob * 3.0) + 0.10 * sin(s / 7.3 + wob * 7.0));
+  float foot = r * ${glf(RIBBON_FOOT)} * smoothstep(0.0, 1.0, 1.0 - (1.0 - t) * len / max(1.0, r * ${glf(RIBBON_BEAD_LONG)}));
+  return length(vec2(film, foot));
+}
+float ribbonSway(float t, float len, float wob, float wobA){
+  float s = t * len / uScale;
+  return (sin(s / 38.0 + wob) + 0.35 * sin(s / 14.0 + wob * 4.0)) * wobA * min(1.0, s / 30.0);
+}
+
+/* How much foam is in the run at a point, from 0 up. x is across from the middle, s
+   down from the lip and b up from the foot, in house px, and q is how far across
+   the run this is, 1 at its edge. The foam gathers behind the foot and where it came
+   over, and between the two it is drawn out in streaks with clear beer showing. The
+   streaks at the foot travel with it and the rest are fixed to the glass. */
+float runFoam(float x, float s, float b, float q, float wob){
+  float foot = 1.0 - smoothstep(10.0, 52.0, b);
+  vec2 g = vec2(x, s) + wob * 23.0, m = vec2(x, b) + wob * 11.0;
+  float n = mix(vnoise(g * vec2(0.24, 0.055)) * 0.65 + vnoise(g * vec2(0.55, 0.20)) * 0.35,
+                vnoise(m * vec2(0.20, 0.085)) * 0.65 + vnoise(m * vec2(0.50, 0.26)) * 0.35, foot);
+  float much = 0.12 + 0.52 * foot + 0.55 * (1.0 - smoothstep(2.0, 26.0, s));
+  return much + (n - 0.5) * 1.5 - 0.30 * q * q;
 }
 
 /* The lip on whichever side a thing hangs from, where a ribbon is cut off at the
@@ -1385,12 +1478,12 @@ bool inSilhouette(vec2 px){
 /* The foam that has come over: the head's own bubbles, a little coarser for
    having been dragged thin, and turning away at the sides with the glass */
 vec3 foamGrain(vec2 px, float x, float th){
-  vec2 ft = foamTex(vec2(x, px.y - GTOP) / uScale, clamp(0.45 + uCoarse * 0.4, 0.0, 1.0));
-  float k = 0.97 + ft.x * 0.50 + ft.y * 0.05
+  vec2 ft = foamTex(vec2(x, px.y - GTOP) / uScale, clamp(0.20 + uCoarse * 0.4, 0.0, 1.0), uLightDir, uScale * uDpr);
+  float k = 1.0 + ft.x * 0.85 + ft.y * 0.05
           + (vnoise(px / uScale * 0.06) - 0.5) * 0.05
           - 0.12 * pow(abs(sin(th)), 3.0);
   /* what shade there is, is warm: light that has been through foam and beer */
-  return uFoam * vec3(1.0, 0.985, 0.955) * mix(vec3(1.0, 0.93, 0.82), vec3(1.0), clamp(k, 0.0, 1.0)) * clamp(k, 0.72, 1.04);
+  return uFoam * vec3(1.0, 0.992, 0.978) * mix(vec3(1.0, 0.93, 0.82), vec3(1.0), clamp(k, 0.0, 1.0)) * clamp(k, 0.66, 1.08);
 }
 
 void over(inout vec4 acc, vec3 c, float a){
@@ -1430,20 +1523,24 @@ void main(){
   }
   bool onFace = abs(dx) <= hw;
 
-  /* The collar's shade along its hem. Laid first, so the collar covers its inner
-     half and the rest is a shadow below. A ribbon passing the hem goes over it. */
+  /* The hem at this pixel's angle, how far the pixel is from it across its
+     slope, and which way the hem faces there (out of the foam, y down). */
+  vec2 hp = vec2(0.0), hemN = vec2(0.0, 1.0);
+  float perp = 0.0, tongue = 0.0;
   if (showCollar && onFace){
-    vec2 hp = hemPt(th);
-    float e = 0.02;
-    vec2 d = hemPt(th + e) - hemPt(th - e);
-    float perp = abs(px.y - hp.y) * abs(d.x) / max(length(d), 1e-4);
-    float lw = max(1.0, GWALL * 0.35);
-    /* Closed off at the two sides, like the drape: there the hem runs straight
-       down the screen, the angle has no width to divide by, and the line spread
-       into a blot inside the mouth (a dark comma). Edge-on a stroke has no shade. */
-    float edge = min(1.0, abs(cos(th)) * 3.4);
-    over(acc, vec3(0.353, 0.282, 0.173),
-         (1.0 - smoothstep(lw * 0.5 - 1.0, lw * 0.5, perp)) * 0.28 * 0.5 * edge * uWeepAlive);
+    hp = hemPt(th);
+    vec2 d = hemPt(th + 0.02) - hemPt(th - 0.02);
+    float dl = max(length(d), 1e-4);
+    perp = abs(px.y - hp.y) * abs(d.x) / dl;
+    hemN = vec2(-d.y, abs(d.x)) / dl;
+    tongue = smoothstep(0.0, 0.12, drape(th)) * uWeepAlive;
+    /* Foam a finger thick stands off the glass and shades what is under it. The
+       shade is laid first, so the foam covers the half of it that is inside. It
+       is soft and warm: light that has been through beer. Only under a tongue:
+       at the bare lip the hem is a line in the air. */
+    float lw = 8.0 * uScale;
+    float sh = 1.0 - smoothstep(0.0, lw, perp);
+    over(acc, vec3(0.30, 0.20, 0.09), sh * sh * 0.22 * tongue * step(rimCy(), px.y));
   }
 
   /* One body apiece: the tail and its bead are the same foam, and two overlapping
@@ -1461,42 +1558,61 @@ void main(){
     if (a <= 0.01) continue;
     float fs = max(0.3, abs(c));            /* edge-on where the glass turns away */
 
+    /* Most pixels are nowhere near this one, and what follows is dear. The wall leans
+       so little that its width at the pixel's own height will do to tell. */
+    if (pool <= 0.0 && (abs(px.x - GCX - halfAt(px.y) * sr) > 3.0 * (rw + rr) + 2.0 * wobA + 16.0 * uScale
+        || px.y > conePoint(rbot, rth).y + 2.0 * rr + 8.0 * uScale)) continue;
+
     float h = heightAtY(px.y, rth);
     float t = clamp((h - rtop) / max(1.0, rbot - rtop), 0.0, 1.0);
-    float sway = sin(t * 4.1 + wob) * wobA * t;
+    float len = max(1.0, rbot - rtop);
+    float sway = ribbonSway(t, len, wob, wobA);
     float cxr = GCX + halfAt(h) * sr + sway * fs;
-    float phw = max(0.35, ribbonHalf(rw, rr, t) * fs);
+    float phw = max(0.35, ribbonHalf(rw, rr, t, len, wob) * fs);
 
     vec2 endP = conePoint(rbot, rth);
-    float endSway = sin(4.1 + wob) * wobA;
+    float endSway = ribbonSway(1.0, len, wob, wobA);
     endP.x += endSway * fs;
-    float endHw = max(0.35, ribbonHalf(rw, rr, 1.0) * fs);
+    float endHw = max(0.35, ribbonHalf(rw, rr, 1.0, len, wob) * fs);
 
-    float cover = 0.0;
-    float underLip = smoothstep(-0.7, 0.7, px.y - lipSideY(px.x, side));
-    if (underLip > 0.001){
-      if (px.y <= endP.y){
-        cover = (1.0 - smoothstep(phw - 0.7, phw + 0.7, abs(px.x - cxr)));
-      } else if (pool > 0.0){
-        /* It has arrived. Foam standing on the bottom has its whole width against
-           the base's arc, so a rounded end there would be a drop in mid air. */
-        cover = (1.0 - smoothstep(endHw - 0.7, endHw + 0.7, abs(px.x - endP.x)))
-              * step(px.y, footSideY(px.x, side));
-      } else {
-        vec2 q = vec2((px.x - endP.x) / endHw, (px.y - endP.y) / max(0.35, rr));
-        cover = (1.0 - smoothstep(1.0 - 1.4 / max(endHw, 1.0), 1.0, length(q)));
+    /* In front it lies across the ring of the rim as well, from the head it is part
+       of. Begun at the outer lip it hung from the glass and not from the foam. */
+    float ringU = clamp((px.x - GCX) / max(1.0, halfAt(rimCy())), -1.0, 1.0);
+    float ringD = c > 0.0 ? rimRy() * ${glf(1 - RIM_INNER)} * sqrt(1.0 - ringU * ringU) + 2.5 * uScale : 0.0;
+    /* It thickens out of the head across that ring: cut square there it was a stick
+       laid over the rim. */
+    float underLip = smoothstep(-0.7, 0.7 + ringD * 1.3, px.y - lipSideY(px.x, side) + ringD);
+    /* and it stops at the foot, against the base's arc */
+    if (pool > 0.0) underLip *= step(px.y, footSideY(px.x, side));
+
+    if (underLip > 0.001 && abs(px.x - cxr) < phw * 2.6 + 6.0 * uScale && h < rbot + rr * 2.0 + 6.0 * uScale){
+      float s = (h - rtop) / uScale, b = (rbot - h) / uScale, x = (px.x - cxr) / (fs * uScale);
+      /* each side of it bulges and pinches for itself, and the edge is bubbles */
+      float edge = 1.0 + (vnoise(vec2(s * 0.085, sign(x) * 3.0 + wob * 9.0)) - 0.5) * 0.55
+                       + (vnoise(vec2(x, s) * 0.55 + wob * 5.0) - 0.5) * 0.22;
+      /* the foot is blunt and hangs a little to one side */
+      float low = max(0.0, 1.0 - max(b, 0.0) * uScale / max(1.0, rr * 1.8));
+      /* and it draws together out of a wider, thinner lap of foam at the lip */
+      edge *= 1.0 + 0.9 * exp(-max(s, 0.0) / 7.0);
+      float hwR = max(0.5, phw * edge * (px.y <= endP.y ? sqrt(max(0.0, 1.0 - 0.45 * low * low)) : 0.74));
+      float q = length(vec2((px.x - cxr) / hwR, px.y <= endP.y ? 0.0 : (px.y - endP.y) / max(0.5, rr * 0.9)));
+      float aa = 0.8 / max(hwR, 0.8);
+      float wet = (1.0 - smoothstep(1.0 - aa, 1.0 + aa, q)) * underLip * a;
+      float lit = dot(vec2((px.x - cxr) / hwR, px.y <= endP.y ? 0.0 : q), uLightDir);
+
+      /* It stands off the glass a little, so it shades the side away from the light */
+      over(acc, vec3(0.16, 0.10, 0.04), (1.0 - smoothstep(0.7, 1.0 + 2.6 * uScale / hwR, q)) * 0.13 * smoothstep(0.35, -0.5, lit) * underLip * a);
+      if (wet > 0.003){
+        /* the beer in it: clear, darker to its edges, with a line of light down it */
+        over(acc, vec3(0.30, 0.19, 0.08), wet * (0.04 + 0.16 * q * q));
+        over(acc, vec3(1.0), wet * 0.30 * smoothstep(0.30, 0.55, lit) * (1.0 - smoothstep(0.60, 0.90, lit)));
+        /* and the foam in it, from a milky haze to a body of bubbles */
+        float f = runFoam(x, s, b, q, wob);
+        float body = smoothstep(0.0, 0.75, f);
+        vec3 fc = foamGrain(px, px.x - GCX, rth);
+        fc *= mix(vec3(0.88, 0.83, 0.75), vec3(1.03), smoothstep(-0.95, 0.45, lit + (f - 0.5) * 0.35));
+        over(acc, fc, wet * (0.14 + 0.80 * body));
       }
-    }
-    /* the bubbles are dear, so only where there is foam to show them */
-    if (cover * underLip > 0.003) over(acc, foamGrain(px, px.x - GCX, rth), cover * underLip * a);
-
-    /* The light runs down the standing edge, once there is one to catch it. On a
-       ribbon thinned to a thread it was the whole of it and read as a scratch. */
-    float hw0 = max(0.35, ribbonHalf(rw, rr, 0.0) * fs);
-    if (hw0 > 2.2 && cover > 0.02 && phw >= 1.1 && px.y <= endP.y){
-      float lwid = max(0.6, hw0 * 0.34);
-      float dl = abs(px.x - (cxr - phw * 0.42));
-      over(acc, vec3(1.0), (1.0 - smoothstep(0.0, lwid * 0.5, dl)) * a * 0.32 * 0.55);
     }
 
     /* and what got all the way down runs off the glass and lies on the bar. Only
@@ -1506,26 +1622,23 @@ void main(){
       float prx = max(1.0, pool);
       vec2 q = vec2((px.x - endP.x) / prx, (px.y - endP.y - rr) / pry);
       float e = 1.0 / min(prx, pry);
-      over(acc, uFoam, (1.0 - smoothstep(1.0 - e, 1.0 + e, length(q))) * a * 0.8);
+      /* broken up like the rest, and mostly beer by now */
+      float left = 1.0 - length(q) + (vnoise(px / uScale * 0.22 + wob * 13.0) - 0.5) * 1.1;
+      over(acc, vec3(0.24, 0.15, 0.06), (1.0 - smoothstep(1.0 - e, 1.0 + e, length(q))) * a * 0.16);
+      over(acc, uFoam, smoothstep(0.10, 0.45, left) * a * 0.7);
     }
   }
 
-  /* The collar: the head hanging over the lip, where the ribbons start. It goes
-     last, over the ribbons, so a ribbon's root vanishes into it. Its upper edge
-     is the far arc of the rim, since foam that has come over covers the whole
-     lip. Its lower edge is the hem at the height it has reached, so it comes in
-     with the tapering wall. */
-  if (showCollar && onFace){
-    float yTop = rimCy() - rimRy() * cos(th);
-    vec2 hp = hemPt(th);
-    float band = smoothstep(yTop - 0.7, yTop + 0.7, px.y)
+  /* The tongues: the head slumped over the lip, where the ribbons start. They go
+     last, over the ribbons, so a ribbon's root vanishes into one. A tongue lies
+     on the near half of the ring and hangs from it down to its hem. */
+  if (showCollar && onFace && tongue > 0.0){
+    float band = smoothstep(rimCy() - 0.7, rimCy() + 0.7, px.y)
                * (1.0 - smoothstep(hp.y - 0.7, hp.y + 0.7, px.y));
     /* The mouth is not covered: foam over the lip lies on the ring and hangs down
        the outside, it is not a lid. The cut is a hair inside the bore (inset), so
-       the collar laps the head, but only a hair: eight pixels read as a band of
-       foam inside the rim. With no lap, bare glass shows at each side of the rim
-       where the head's crown reaches the rim's plane and the mouth is cut out up
-       to the same line (the dark comma). */
+       the tongue laps the head, but only a hair: eight pixels read as a band of
+       foam inside the rim. */
     float inset = 2.5 * uScale;
     float mrx = max(2.0, halfAt(rimCy()) - GWALL - inset);
     vec2 m = vec2((px.x - GCX) / mrx,
@@ -1539,25 +1652,30 @@ void main(){
     float rise = uWeep.y;
     float rx   = max(1.0, halfAt(rimCy()));
     float q    = length(vec2((px.x - GCX) / rx, (px.y - rimCy()) / max(1.0, rimRy())));
-    /* Softened by a pixel and a half, not a fixed share: the ring is under a tenth
-       of the rim's radius wide, so a twentieth left it half covered. The reach
-       runs a hair past the rim, so nothing cuts it afterwards. */
     float soft  = 1.5 / rx;
     float qRing = mix(mrx / rx, 1.0 + soft * 2.0, rise);
     float ring = 1.0 - smoothstep(qRing - soft, qRing, q);
-    float hang = step(1.0, q) * step(rimCy(), px.y);
+    float hang = step(1.0, q);
     band *= max(ring, hang);
     if (band > 0.003){
-    /* Thick where it comes over the lip and at the bead along its edge, thin
-       between, with the odd hole: the head and the beer show through it */
-    float up = max(0.0, hp.y - px.y) / uScale;
-    float wear = vnoise(vec2(th * GTH, px.y) / uScale * 0.055 + uDrapeP.z);
-    float bead = exp(-pow((up - 3.0) / 3.5, 2.0));
-    float thick = mix(0.94, 0.30 + 0.62 * smoothstep(0.30, 0.66, wear), smoothstep(1.0, 1.12, q));
-    thick = max(thick, 0.80 * bead) * smoothstep(0.0, 1.6, up + 0.6);
-    /* the bead is round: light on its upper side, shade under it */
-    vec3 fc = foamGrain(px, th * GTH, th) * (1.0 + 0.05 * bead - 0.16 * exp(-up / 1.5) * hang);
-    over(acc, fc, band * thick * uWeepAlive);
+      /* Foam this thick is not seen through, and it is lit as a body: its edge
+         rolls under, away from the light above, so the hem is its darkest part
+         and the side of a tongue that faces the light its brightest. The
+         bubbles come after the form, as on the head. */
+      float e = perp / uScale;
+      float roll = exp(-e / 3.2);
+      float tone = 1.0 + roll * (0.11 * dot(hemN, uLightDir) - 0.09)
+                 + 0.035 * exp(-pow((e - 6.0) / 4.0, 2.0)) * hang
+                 - 0.05 * (1.0 - smoothstep(3.0, 16.0, e)) * hang;
+      /* It bends over the lip, and the bend faces up: brightest on the lip and a
+         shade less below it, where the face it hangs on stands upright. */
+      float below = (px.y - (rimCy() + rimRy() * cos(th))) / uScale;
+      tone += 0.03 - 0.07 * smoothstep(-2.0, 9.0, below);
+      /* and it is no flatter than the head it came off. Fixed to the glass. */
+      tone += 0.07 * (vnoise(vec2(th * GTH, px.y) / uScale * 0.07 + uDrapeP.z) - 0.5);
+      vec3 fc = foamGrain(px, th * GTH, th);
+      fc *= mix(vec3(0.90, 0.80, 0.66), vec3(1.0), clamp(tone, 0.0, 1.0)) * clamp(tone, 0.0, 1.04);
+      over(acc, fc, band * tongue);
     }
   }
 
@@ -2013,6 +2131,7 @@ function setShared(prog, pixelScale){
   gl.uniform2f(prog.u.uRyKs, ryAt(restSurfaceY()), ryAt(G.bottom));
   /* the camera's openness rule itself, so a pass can read it at any height */
   gl.uniform1f(prog.u.uAge, headOld);
+  gl.uniform1f(prog.u.uStir, headStir);
   gl.uniform4f(prog.u.uPour, pourFlow, pourX(), cloud, cloudClear);
   gl.uniform2f(prog.u.uRyLin, 1 / (Math.max(H, 1) * camLens), camEye / camLens);
 }
@@ -2142,6 +2261,8 @@ function drawWeep(part){
   gl.uniform1f(progWeep.u.uWeepA, weepAlpha());
   gl.uniform1f(progWeep.u.uTime, clock);
   gl.uniform1f(progWeep.u.uCoarse, pal.foamCoarse);
+  const la = cfg.lightAngle * Math.PI / 180;
+  gl.uniform2f(progWeep.u.uLightDir, Math.cos(la), -Math.sin(la));
   const n = Math.min(6, drips.length);
   gl.uniform1i(progWeep.u.uRibN, n);
   if (n){
@@ -2319,7 +2440,10 @@ function render(){
     gl.bindVertexArray(vaoEmpty);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, heightTex);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, fieldTex);
     setShared(progGlass, dpr);
+    gl.uniform1i(progGlass.u.uField, 1);
     gl.uniform3fv(progGlass.u.uEdge, pal.glassEdge);
     gl.uniform3fv(progGlass.u.uLight, pal.glassLight);
     gl.uniform3fv(progGlass.u.uBeerGlow, pal.beerSeen);
