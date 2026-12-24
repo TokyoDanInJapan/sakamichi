@@ -131,7 +131,7 @@ function walk(dir){
    scratch directory and the real dist/ is never touched. */
 function scratchBuild(...args){
   const dir = mkdtempSync(join(tmpdir(), "sakamichi-build-"));
-  for (const f of ["build.mjs", "beers.json"]) cpSync(join(root, f), join(dir, f));
+  for (const f of ["build.mjs", "beers.json", "share.jpg", "robots.txt"]) cpSync(join(root, f), join(dir, f));
   cpSync(srcDir, join(dir, "src"), { recursive: true });
   cpSync(join(root, "beers"), join(dir, "beers"), { recursive: true });
   const log = execFileSync(process.execPath, ["build.mjs", ...args], { cwd: dir, encoding: "utf8" });
@@ -162,7 +162,7 @@ for (const args of [[], ["--no-strip"]]){
         const found = scripts(html);
         assert.ok(found.length >= 5, page + " should carry its scripts");
         for (const [i, sc] of found.entries()){
-          if (/type="application\/json"/.test(sc.attrs)) JSON.parse(sc.body);
+          if (/type="application\/(ld\+)?json"/.test(sc.attrs)) JSON.parse(sc.body);
           else assert.doesNotThrow(() => new vm.Script(sc.body, { filename: `${page} script ${i}` }), `${page} script ${i}`);
         }
         if (!args.length){
@@ -171,6 +171,13 @@ for (const args of [[], ["--no-strip"]]){
           assert.doesNotMatch(code, /^\s*\/\*\s/m, page + " still has a block comment at a line start");
         }
       }
+      // whole addresses for search engines and link previews, the same on both pages
+      for (const page of ["index.html", "canvas.html"]){
+        const html = readFileSync(join(dir, "dist", page), "utf8");
+        assert.match(html, /<link rel="canonical" href="https:\/\/[^"\/]+\/">/, page);
+        assert.match(html, /<meta property="og:image" content="https:\/\/[^"\/]+\/share\.jpg">/, page);
+      }
+      for (const f of ["share.jpg", "robots.txt"]) assert.ok(existsSync(join(dir, "dist", f)), f);
       // the beers are carried beside the pages and inside them
       assert.ok(existsSync(join(dir, "dist", "beers.json")));
       assert.ok(existsSync(join(dir, "dist", "beers")));
@@ -185,7 +192,7 @@ for (const args of [[], ["--no-strip"]]){
 test("a build stops, and writes nothing, when a source file holds a closing script tag", () => {
   const dir = mkdtempSync(join(tmpdir(), "sakamichi-build-"));
   try {
-    for (const f of ["build.mjs", "beers.json"]) cpSync(join(root, f), join(dir, f));
+    for (const f of ["build.mjs", "beers.json", "share.jpg", "robots.txt"]) cpSync(join(root, f), join(dir, f));
     cpSync(srcDir, join(dir, "src"), { recursive: true });
     cpSync(join(root, "beers"), join(dir, "beers"), { recursive: true });
     const js = join(dir, "src", "splash.js");

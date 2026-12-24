@@ -1,6 +1,14 @@
 {
   "buildCommand": "node build.mjs",
   "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/beers/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=604800, stale-while-revalidate=2592000" }
+      ]
+    }
+  ],
   "redirects": [
     { "source": "/webgl.html", "destination": "/", "permanent": false }
   ]

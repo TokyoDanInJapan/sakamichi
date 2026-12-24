@@ -81,6 +81,12 @@ function fitWordmark(){
  * edge on, so the label never changes in view. Every other turn leaves the
  * card back to front, so the artwork is mirrored back to read correctly. */
 const BEERS = ["anniversary-ipa-2026", "calico-cats-meow", "dr-krush", "fruit-fool", "hunters-mark-dip-hop-ipa", "miami-weisse", "mount-crushmore", "mr-bones", "mr-bones-raspberry", "new-year-pilsner-2026", "no-rest-for-the-wicked-2026", "oast-house-ale", "passion-project", "passion-project-v02", "praxis", "razcherry-sour", "seize-the-means-red-ipa", "shibasaki-session", "shirasagi-white-ipa", "skysaw", "sommergold-weisse", "sumomo-mo-momo-mo-momo-no-hazy", "tachikawa-helles", "tachikawa-hop-city", "tama-monoale-simcoe", "tamas-chocolate-organe-porter", "tanabata-pale-ale", "telefunk", "this-is-a-hazy-ipa", "tricerahops", "watling-esb", "wolly-mammoth-dipa", "yozakura!"];
+/* What a beer is called, for those who cannot see its label: its _name, style
+   and strength from beers.json, or its file name where it has no entry. */
+function beerWords(slug){
+  const b = (BEER_TUNING && BEER_TUNING.beers || {})[slug] || {};
+  return [b._name || slug.replace(/-/g, " "), b._style, b._abv && b._abv + "% ABV"].filter(Boolean).join(", ");
+}
 const BEER_EVERY = 5000, BEER_TURN = 1150;
 /* The cards that stand in place of the glass: company information and contact.
    Each is a modal dialog, so it takes focus, keeps it and returns it, and Esc
@@ -168,6 +174,14 @@ function startCard(){
     let next = (Math.floor(Math.random() * BEERS.length) + 1) % BEERS.length;
     show(faces[0], (next - 1 + BEERS.length) % BEERS.length);
     show(faces[1], next);          /* already loaded, and facing away */
+    /* The card's name follows the beer. Only a push is read out, as a beer read
+       out every five seconds would talk over the rest of the page. */
+    const said = document.getElementById("beerSaid");
+    const nameBeer = (slug, aloud) => {
+      wrap.setAttribute("aria-label", "Beer of the moment: " + beerWords(slug) + ". Show another beer");
+      if (said) said.textContent = aloud ? beerWords(slug) : "";
+    };
+    nameBeer(BEERS[(next - 1 + BEERS.length) % BEERS.length]);
     pour(BEERS[(next - 1 + BEERS.length) % BEERS.length]);
 
     /* One half turn: the face coming round is already the next beer and the one
@@ -181,7 +195,7 @@ function startCard(){
       const arriving = BEERS[next];
       next = (next + 1) % BEERS.length;
       const away = faces[((turn / 180) + 1) % 2];
-      setTimeout(() => { show(away, next); pour(arriving); }, ms);
+      setTimeout(() => { show(away, next); nameBeer(arriving); pour(arriving); }, ms);
     };
 
     /* Left alone the card turns itself, except with the tuning panel open (someone
@@ -278,6 +292,7 @@ function startCard(){
           /* nothing was poured on the way past, so the beer it stopped on is poured now.
              A push is the viewer's own act, so it may move their tuning even with the
              panel open. */
+          nameBeer(BEERS[(next - 1 + BEERS.length) % BEERS.length], true);
           pour(BEERS[(next - 1 + BEERS.length) % BEERS.length]);
           idle();
         };

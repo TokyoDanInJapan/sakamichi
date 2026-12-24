@@ -10,6 +10,8 @@
      chips()         optional: show the state of the renderer's own controls
      lost()          optional: true while the renderer cannot draw at all (the
                      shader's WebGL context taken away)
+     ready           optional: a promise, settled when the renderer can draw.
+                     The page works meanwhile, and the pour starts after it.
 
    With no renderer (the shader page without WebGL2) none of this runs and the
    page offers the canvas version. */
@@ -18,7 +20,8 @@
 const R = renderer;
 if (!R) return;
 
-const draw = () => { stale = false; R.render(); };
+let up = !R.ready;
+const draw = () => { if (!up) return; stale = false; R.render(); };
 
 /* Something changed outside the frame's own updates. A paused scene is drawn
    now and any other by the next frame. */
@@ -283,6 +286,7 @@ motionBtn.addEventListener("click", () => {
 });
 
 function syncChips(){
+  document.body.dataset.counter = cfg.counter;     /* the hours on a phone are set on it */
   document.querySelectorAll("[data-preset]").forEach(b =>
     b.setAttribute("aria-pressed", String(cfg.preset === b.dataset.preset)));
   document.querySelectorAll("[data-theme-set]").forEach(b =>
@@ -325,7 +329,7 @@ let resizeTimer = 0;
    resize event only one. */
 const restage = () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { resizeNow(); fitWordmark(); changed(); }, 120);
+  resizeTimer = setTimeout(() => { if (!up) return; resizeNow(); fitWordmark(); changed(); }, 120);
 };
 if (typeof ResizeObserver === "function") new ResizeObserver(restage).observe(document.getElementById("stage"));
 window.addEventListener("resize", restage);
@@ -335,8 +339,16 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitWordmar
 
 settleStill();
 
-draw();
-requestAnimationFrame(frame);
+const start = () => {
+  up = true;
+  last = performance.now();
+  draw();
+  requestAnimationFrame(frame);
+};
+if (up) start();
+/* A resize while the renderer was getting ready was let go, as reallocating its
+   buffers waits for the compiler. So the page is measured again here. */
+else R.ready.then(() => { resizeNow(); fitWordmark(); start(); }).catch(e => console.error(e));
 
 startCard();
 })();

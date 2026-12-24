@@ -7,6 +7,7 @@
     "skip them. Everything else is a slider in the tuning panel and means what",
     "that slider means.",
     "",
+    "_name is the beer's name as its label has it, read out by screen readers.",
     "_style, _abv and _ibu are the beer's own: ABV and IBU are printed on the",
     "label art in beers/, and the style is either printed there too or taken",
     "from the brewery's Untappd and MyBeer listings, which _from records.",
@@ -39,6 +40,7 @@
   },
   "beers": {
     "anniversary-ipa-2026": {
+      "_name": "6th Anniversary Hazy DIPA",
       "_style": "Hazy DIPA",
       "_abv": 7.5,
       "_ibu": 18,
@@ -60,6 +62,7 @@
       "caustics": 15
     },
     "calico-cats-meow": {
+      "_name": "Calico Cat's Meow",
       "_style": "IPA - American",
       "_abv": 7.0,
       "_ibu": 60,
@@ -81,6 +84,7 @@
       "caustics": 105
     },
     "dr-krush": {
+      "_name": "Dr. Krush NZ",
       "_style": "IPA - New England / Hazy",
       "_abv": 6.5,
       "_ibu": 25,
@@ -102,6 +106,7 @@
       "caustics": 20
     },
     "fruit-fool": {
+      "_name": "Fruit Fool",
       "_style": "Sour Ale with Shonan Gold",
       "_abv": 5.5,
       "_ibu": 7,
@@ -123,6 +128,7 @@
       "caustics": 145
     },
     "hunters-mark-dip-hop-ipa": {
+      "_name": "Hunter's Mark",
       "_style": "Dip Hop IPA",
       "_abv": 6.5,
       "_ibu": 35,
@@ -144,6 +150,7 @@
       "caustics": 105
     },
     "miami-weisse": {
+      "_name": "Miami Weisse",
       "_style": "Weisse",
       "_abv": 4.5,
       "_ibu": 18,
@@ -165,6 +172,7 @@
       "caustics": 25
     },
     "mount-crushmore": {
+      "_name": "Mount Crushmore",
       "_style": "IPA - Other",
       "_abv": 6.0,
       "_ibu": 45,
@@ -186,6 +194,7 @@
       "caustics": 105
     },
     "mr-bones": {
+      "_name": "Mr. Bones",
       "_style": "Stout - Milk / Sweet",
       "_abv": 5.0,
       "_ibu": 20,
@@ -207,6 +216,7 @@
       "caustics": 10
     },
     "mr-bones-raspberry": {
+      "_name": "Mrs. Bones",
       "_style": "Milk Stout with Raspberry & Vanilla",
       "_abv": 5.0,
       "_ibu": 20,
@@ -228,6 +238,7 @@
       "caustics": 10
     },
     "new-year-pilsner-2026": {
+      "_name": "New Year Pilsner",
       "_style": "Pilsner",
       "_abv": 5.5,
       "_ibu": 21,
@@ -249,6 +260,7 @@
       "caustics": 160
     },
     "no-rest-for-the-wicked-2026": {
+      "_name": "No Rest for the Wicked",
       "_style": "Cherry Chocolate Imperial Stout",
       "_abv": 9.5,
       "_ibu": 50,
@@ -270,6 +282,7 @@
       "caustics": 5
     },
     "oast-house-ale": {
+      "_name": "Oast House Ale",
       "_style": "English Summer Ale",
       "_abv": 5.5,
       "_ibu": 30,
@@ -291,6 +304,7 @@
       "caustics": 115
     },
     "passion-project": {
+      "_name": "Passion Project",
       "_style": "Hazy Pale Ale",
       "_abv": 5.5,
       "_ibu": 30,
@@ -312,6 +326,7 @@
       "caustics": 20
     },
     "passion-project-v02": {
+      "_name": "Passion Project v02",
       "_style": "Hazy Pale Ale",
       "_abv": 5.0,
       "_ibu": 15,
@@ -333,6 +348,7 @@
       "caustics": 20
     },
     "praxis": {
+      "_name": "Praxis",
       "_style": "Modern IPA",
       "_abv": 6.5,
       "_ibu": 45,
@@ -354,6 +370,7 @@
       "caustics": 105
     },
     "razcherry-sour": {
+      "_name": "RazCherry Sour",
       "_style": "Sour",
       "_abv": 5.0,
       "_ibu": 7,
@@ -375,6 +392,7 @@
       "caustics": 145
     },
     "seize-the-means-red-ipa": {
+      "_name": "Seize the Means Red IPA",
       "_style": "IPA - Red",
       "_abv": 6.5,
       "_ibu": 70,
@@ -396,6 +414,7 @@
       "caustics": 75
     },
     "shibasaki-session": {
+      "_name": "Shibasaki Session",
       "_style": "IPA - Session",
       "_abv": 4.5,
       "_ibu": 45,
@@ -417,6 +436,7 @@
       "caustics": 130
     },
     "shirasagi-white-ipa": {
+      "_name": "Shirasagi White IPA",
       "_style": "IPA - White / Wheat",
       "_abv": 5.5,
       "_ibu": 30,
@@ -438,6 +458,7 @@
       "caustics": 30
     },
     "skysaw": {
+      "_name": "Skysaw",
       "_style": "West Coast IPA",
       "_abv": 7.5,
       "_ibu": 60,
@@ -459,6 +480,7 @@
       "caustics": 90
     },
     "sommergold-weisse": {
+      "_name": "Sommergold Weisse",
       "_style": "Weisse",
       "_abv": 5.5,
       "_ibu": 12,
@@ -480,6 +502,7 @@
       "caustics": 25
     },
     "sumomo-mo-momo-mo-momo-no-hazy": {
+      "_name": "Sumomo mo Momo mo Momo no Hazy",
       "_style": "Peach Hazy IPA",
       "_abv": 7.0,
       "_ibu": 18,
@@ -501,6 +524,7 @@
       "caustics": 20
     },
     "tachikawa-helles": {
+      "_name": "Tachikawa Helles",
       "_style": "Lager - Helles",
       "_abv": 5.0,
       "_ibu": 21,
@@ -522,6 +546,7 @@
       "caustics": 160
     },
     "tachikawa-hop-city": {
+      "_name": "Tachikawa Hop City",
       "_style": "Pale Ale - New England / Hazy",
       "_abv": 5.0,
       "_ibu": 30,
@@ -543,6 +568,7 @@
       "caustics": 20
     },
     "tama-monoale-simcoe": {
+      "_name": "Tama MonoAle Simcoe",
       "_style": "Pale Ale",
       "_abv": 5.5,
       "_ibu": 30,
@@ -564,6 +590,7 @@
       "caustics": 115
     },
     "tamas-chocolate-organe-porter": {
+      "_name": "Tama's Chocolate Orange Porter",
       "_style": "Porter - American",
       "_abv": 6.0,
       "_ibu": 35,
@@ -585,6 +612,7 @@
       "caustics": 15
     },
     "tanabata-pale-ale": {
+      "_name": "Tanabata Pale Ale",
       "_style": "Pale Ale",
       "_abv": 5.0,
       "_ibu": 24,
@@ -606,6 +634,7 @@
       "caustics": 115
     },
     "telefunk": {
+      "_name": "Telefunk",
       "_style": "Hazy IPA",
       "_abv": 7.0,
       "_ibu": 20,
@@ -627,6 +656,7 @@
       "caustics": 20
     },
     "this-is-a-hazy-ipa": {
+      "_name": "This is a Hazy IPA",
       "_style": "Hazy IPA",
       "_abv": 6.5,
       "_ibu": 25,
@@ -648,6 +678,7 @@
       "caustics": 20
     },
     "tricerahops": {
+      "_name": "Tricerahops",
       "_style": "NZ Hazy Pale Ale",
       "_abv": 5.5,
       "_ibu": 12,
@@ -669,6 +700,7 @@
       "caustics": 20
     },
     "watling-esb": {
+      "_name": "Watling ESB",
       "_style": "ESB",
       "_abv": 5.0,
       "_ibu": 30,
@@ -690,6 +722,7 @@
       "caustics": 60
     },
     "wolly-mammoth-dipa": {
+      "_name": "Woolly Mammoth DIPA",
       "_style": "DIPA",
       "_abv": 8.5,
       "_ibu": 60,
@@ -711,6 +744,7 @@
       "caustics": 90
     },
     "yozakura!": {
+      "_name": "Yozakura",
       "_style": "Rice Lager with Sakura",
       "_abv": 5.5,
       "_ibu": 18,

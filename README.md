@@ -60,6 +60,8 @@ If `loop.js` changes the order of its update calls, change `__frame` in
 | `src/loop.js`                | The frame loop, the quality control and the wiring of the panel's buttons |
 | `src/bar-wood.js`            | The timber texture for the bar                           |
 | `src/canvas/`, `src/shader/` | Each renderer's `recipe.js`, `render.js` and `style.css` |
+| `src/taprooms.json`          | The taprooms' addresses and hours, for search engines    |
+| `share.jpg`, `robots.txt`    | The link preview picture, and the file for crawlers       |
 | `beers/`, `beers.json`       | The label art and how each beer is poured                |
 | `test/`                      | Tests for the simulation, the build and the data         |
 
@@ -103,7 +105,11 @@ follows the new depth. A beer with no entry there uses `default`. To add a beer:
 1. Put its label in `beers/` as a 720 × 720 WebP:
    `magick label.jpg -resize 720x720 -quality 50 -define webp:method=6 beers/name.webp`
 2. Add its file name, without `.webp`, to `BEERS` in `src/page.js`.
-3. Optionally, add an entry to `beers.json`. The keys are the slider keys.
+3. Add an entry to `beers.json` with at least `_name`, the name on the label,
+   which screen readers read out. The other keys are the slider keys.
+
+Browsers keep label images for a week (see `vercel.json`). If a label's art
+changes, give the file a new name so that visitors see it at once.
 
 ## Company and contact cards
 
@@ -158,12 +164,17 @@ panel and, in the canvas version, `goo=0`.
 ## Rebranding
 
 - **Copy.** The name, tagline, taproom hours, links and company details are
-  plain markup in `src/page.html`.
+  plain markup in `src/page.html`. The hours and addresses are also in
+  `src/taprooms.json`, and a test checks that the hours agree.
+- **Address of the site.** The canonical link and the link preview use the
+  Vercel project's production domain. Set `SITE_URL` when building to use
+  another.
 - **Wordmark.** It uses a geometric sans stack (Futura or Century Gothic, no
   web font) in the brand yellow `--brand`. The script stretches BREWING to
   the width of SAKAMICHI.
 - **Logo on the wall.** This is `logo-no-name.svg`, stored as the `LOGO_SVG`
-  string in `src/sim/layout.js`. Replace the string and update `LOGO_ASPECT`. Keep the
+  string in `src/sim/layout.js`. Replace the string and update `LOGO_ASPECT`. The
+  SVG must state its `width` and `height`, or Firefox squashes it. Keep the
   `LOGO_PAD` inset, which stops the blur being cut off at the bitmap's edge.
 - **Favicon.** It is an inline SVG in the `<link rel="icon">` tag in
   `src/page.html`.
@@ -217,6 +228,9 @@ If WebGL2 is not available, the page opens the canvas version.
 - Parts that change only with the layout or the palette are drawn once and
   kept. These are the logo's reflection and the timber on the canvas, and the
   wall, the counter and the contact shadows in the shader (`FS_ROOM`).
+- The shaders are compiled after the page has painted its text and the beer
+  card, and the glass fades in when they are ready. The browser's own painting
+  waits behind the compiler, so nothing may compile before that first paint.
 - Blurs and full-screen passes are limited to the area around the glass.
 - If the GPU loses the WebGL context, the shader version reloads when the
   context returns. Saved settings bring the glass back as it was.
