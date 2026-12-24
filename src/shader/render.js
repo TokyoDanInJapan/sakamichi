@@ -116,6 +116,7 @@ uniform vec4  uGlassA;   // cx, top, bottom, height
 uniform vec4  uGlassB;   // topHalf, botHalf, wall, baseH
 uniform vec4  uGlassC;   // (unused), interiorTop, interiorBottom, rimRatio
 uniform vec2  uRyLin;    // ellipse openness as a line in y: slope, intercept
+uniform float uStir;     // how far the head is thrown about (headStir, surface.js)
 uniform float uAge;      // the head's age, 0 fresh to 1 old (headOld, pour.js)
 uniform vec4  uPour;     // the stream's strength and x; the cloud and how far it has cleared
 
@@ -298,7 +299,14 @@ float headCap(float x, float lipCy, float rry){
    the crown over the lip, whichever is higher. Takes x so that a neighbouring
    column can be asked for (see the slope in FS_FOAM). */
 float headTopAt(float x, float lipCy, float rry, float bandPx){
-  float top = max(headSurfaceAt(x) - ellipseDy(x) - bandPx, headCap(x, lipCy, rry));
+  /* headShape in the simulation */
+  float wave = headSurfaceAt(x) - ellipseDy(x) - bandPx, cap = headCap(x, lipCy, rry);
+  float k = max(0.01, uStir * ${glf(HEAD_ROUND)} * GTH);
+  float h = max(0.0, 1.0 - abs(wave - cap) / k);
+  float u = clamp((x - GCX) / max(1.0, innerHalfAt(GINTOP)), -1.0, 1.0);
+  float lumps = 0.55 * sin(u * 4.3 + 0.9) + 0.30 * sin(u * 9.1 + 2.6) + 0.15 * sin(u * 17.0 + 4.0);
+  float top = max(wave, cap) + h * h * k * 0.25
+            + uStir * ${glf(HEAD_BUNCH)} * bandPx * lumps * (1.0 - pow(abs(u), 4.0));
   /* An old head has sunk here and there. It only ever goes down. */
   float s = (x - GCX) / GTH;
   return top + uAge * bandPx * 0.30 * smoothstep(0.35, 0.85, 0.65 * vnoise(vec2(s * 3.3 + 5.0, 1.0))
@@ -358,6 +366,10 @@ vec4 beerAt(vec2 px){
   float fxn = clamp((px.x - GCX) / max(ihb, 1.0), -1.0, 1.0);
   float floorY = GINBOT + uRyKs.y * ihb * sqrt(1.0 - fxn * fxn);
   bool inWalls = abs(px.x - GCX) < ih + 1.0 && px.y < floorY + 1.5 && px.y > GTOP;
+  /* Above the widest of the rim there is no wall to hold it, only the mouth, which
+     runs away behind: held to the wall's width it stood over the lip as a block */
+  float lipRy = GTH * GRYK, over = clamp((GTOP + lipRy - px.y) / max(1.0, lipRy), 0.0, 1.0);
+  inWalls = inWalls && abs(px.x - GCX) < innerHalfAt(GTOP + lipRy) * sqrt(1.0 - over * over) + 1.0;
 
   if (inWalls && uLevel > 0.002 && px.y > top - 1.5){
     float d = max(px.y - top, 0.0);
@@ -746,6 +758,8 @@ void main(){
 const FS_BAND = `#version 300 es
 precision highp float;
 ${GLSL_GLASS}
+${GLSL_NOISE}
+${GLSL_HEAD}
 uniform float uBand, uTime;
 out vec4 frag;
 
@@ -765,7 +779,11 @@ void main(){
   float back = headSurfaceAt(px.x) - ellipseDy(px.x);
   float front = headSurfaceAt(px.x) + ellipseDy(px.x);
   float b = uBand * bandShape(px.x);
-  float dens = smoothstep(back - b - 2.5, back - b + 2.5, px.y)
+  /* Thrown about, it has the shape the head has then (headTopAt): left on its own
+     it stood outside that and drew the slab back in */
+  float rry = GTH * GRYK;
+  float top = mix(back - b, headTopAt(px.x, GTOP + rry, rry, uBand), smoothstep(0.0, 0.25, uStir));
+  float dens = smoothstep(top - 2.5, top + 2.5, px.y)
              * (1.0 - smoothstep(front + 1.0, front + 7.0, px.y));
   frag = vec4(dens * 0.68, 0.0, 0.0, 1.0);
 }`;
@@ -998,7 +1016,18 @@ void main(){
   float gTop  = (headTopAt(px.x + 1.0, lipCy, rry, uBandPx)
                - headTopAt(px.x - 1.0, lipCy, rry, uBandPx)) * 0.5;
   float dTop  = (px.y - headTop) * inversesqrt(1.0 + gTop * gTop);
-  float body  = smoothstep(0.0, 2.0, smin(dTop, dWall, 3.0 * uScale));
+  /* Over the lip a thrown head is rounded right off where its slope meets the crown.
+     Under it the wall holds the foam square. */
+  float thrown = smoothstep(0.0, 0.25, uStir);
+  float turn  = 3.0 * uScale + uStir * 0.40 * GTH * smoothstep(0.0, 0.9, up / max(1.0, rry));
+  float inHead = smin(dTop, dWall, turn);
+  /* but never so far that the beer is bare: it is covered to its back edge, and a
+     little over */
+  float bed = px.y - (headSurfaceAt(px.x) - ellipseDy(px.x)) + 0.35 * uBandPx;
+  /* (joined smoothly, or the two outlines cross in a nick) */
+  float cover = smin(bed, dWall, 3.0 * uScale + 0.25 * uStir * uBandPx);
+  inHead = mix(inHead, max(inHead, -smin(-inHead, -cover, 1.0 + 0.45 * uBandPx)), thrown);
+  float body  = smoothstep(0.0, 2.0, inHead);
   float f = max(mix(fs, fb, 0.8), body);
   float grain = vnoise(px * 0.9 + vec2(uTime * 0.04, 0.0));
   float mask = smoothstep(0.185, 0.245, f + (grain - 0.5) * 0.035);
@@ -1010,6 +1039,9 @@ void main(){
      On a curve, not a slope, so the lean is nothing at the rim and gathers as it
      climbs. Leaned, not domed: a dome cuts away a crest that rides one wall. */
   mask *= smoothstep(0.0, 1.5, dWall);
+  /* and thrown about, the blobs may stand over the body's outline but not fill in
+     the corner it has had taken off */
+  mask *= mix(1.0, smoothstep(0.0, 1.5, inHead + 4.0 * uScale * smoothstep(0.45, 1.0, fs)), thrown);
 
   /* The head floats on the beer, so it ends on the near arc of the surface.
      Letting it out past that drew an underside flatter than the surface beneath. */
@@ -1051,7 +1083,7 @@ void main(){
      against a pale room: without it a white head has no outline at all. */
   /* Only where that edge is the outline: a lump standing over it goes on up, and
      the shade drew a step across the head where the two met. */
-  float brow = (1.0 - smoothstep(0.0, 9.0 * uScale, dTop)) * (1.0 - smoothstep(0.22, 0.75, mix(fs, fb, 0.8)));
+  float brow = (1.0 - smoothstep(0.0, 9.0 * uScale, mix(dTop, inHead, thrown))) * (1.0 - smoothstep(0.22, 0.75, mix(fs, fb, 0.8)));
   float sTop  = 0.97 + 0.05 * nxh * uLightDir.x - 0.13 * brow * brow + 0.10 * mound;
   float under = exp(-max(px.y - topY, 0.0) / (5.0 * uScale));
   float sSide = 0.86 + 0.07 * nxh * uLightDir.x - 0.20 * nxh * nxh
@@ -2099,6 +2131,7 @@ function setShared(prog, pixelScale){
   gl.uniform2f(prog.u.uRyKs, ryAt(restSurfaceY()), ryAt(G.bottom));
   /* the camera's openness rule itself, so a pass can read it at any height */
   gl.uniform1f(prog.u.uAge, headOld);
+  gl.uniform1f(prog.u.uStir, headStir);
   gl.uniform4f(prog.u.uPour, pourFlow, pourX(), cloud, cloudClear);
   gl.uniform2f(prog.u.uRyLin, 1 / (Math.max(H, 1) * camLens), camEye / camLens);
 }
