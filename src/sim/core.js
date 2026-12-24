@@ -1,6 +1,6 @@
 /* Groundwork for the simulation: renderer seams, saved settings, small
    arithmetic and the page size. The files in src/sim/ are inlined into one
-   script in the order core, layout, surface, weep, particles, input, colour,
+   script in the order core, layout, surface, pour, weep, particles, input, colour,
    tuning, controls. Each renderer's recipe.js (SPECS, HOUSE, PRESETS,
    STORE_KEY, PALETTE_KEYS, cfg, params) comes before them. splash.js,
    page.js, the renderer's render.js (which registers itself as renderer) and
@@ -23,7 +23,7 @@ let clock = 0;
 /* Defaults for settings the page's recipe has no slider for, as the renderers
    do not share every control. A missing key reads as full strength. */
 const CFG_DEFAULTS = {glassLine:100, bubbleBreak:100, weep:100, weepAlpha:100,
-                      beerAlpha:100, reflect:100, dewSize:100};
+                      beerAlpha:100, reflect:100, dewSize:100, cascade:0};
 for (const k in CFG_DEFAULTS) if (cfg[k] == null) cfg[k] = CFG_DEFAULTS[k];
 
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");

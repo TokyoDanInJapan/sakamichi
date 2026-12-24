@@ -907,8 +907,72 @@ function drawLiquid(){
       ctxL.fill();
     }
   }
+  drawGas(ctxL);
   ctxL.restore();
   ctxL.restore();
+}
+
+/* The fine gas of the pour, clearing from the floor up, and a nitro beer's waves
+   going down through it (pour.js). Drawn inside the beer's clip. */
+function drawGas(c){
+  if (cloud < 0.01) return;
+  const top = restSurfaceY(), h = G.inBottom - top;
+  if (h < 2) return;
+  const line = clamp(1 - cloudClear, 0, 1);          /* share of the depth still cloudy */
+  const x = G.cx - G.topHalf, w = G.topHalf * 2, k = cascadeAmount();
+  c.save();
+  c.globalAlpha = cloud * (0.34 + 0.16 * k);
+  const g = c.createLinearGradient(0, top, 0, G.inBottom);
+  g.addColorStop(0, pal.foam);
+  g.addColorStop(clamp(line * 0.8, 0, 1), pal.foam);
+  g.addColorStop(clamp(line * 1.1 + 0.02, 0, 1), "transparent");
+  c.fillStyle = g;
+  c.fillRect(x, top - 40, w, h + 80);
+  if (k > 0){
+    c.globalAlpha = cloud * 0.30 * k;
+    c.strokeStyle = pal.foam;
+    c.lineWidth = 9 * G.scale;
+    const gap = 34 * G.scale;
+    for (let y = top + (clock * 60 * G.scale) % gap; y < top + h * line; y += gap){
+      const n = Math.round((y - clock * 60 * G.scale) / gap);     /* the band's own shape */
+      c.beginPath();
+      for (let i = 0; i <= 16; i++){
+        const u = i / 16;
+        const yy = y + (Math.sin(u * 7 + n * 1.9) * 7 + Math.sin(u * 15 + n * 4.1 + clock) * 3) * G.scale;
+        if (i) c.lineTo(x + u * w, yy); else c.moveTo(x, yy);
+      }
+      c.stroke();
+    }
+  }
+  c.restore();
+}
+
+/* The beer falling in, narrowing as it speeds up */
+function drawStream(c){
+  if (pourFlow < 0.02) return;
+  const x = pourX(), land = restSurfaceY() - headBand() * 0.8;
+  const w = 12 * G.scale * Math.sqrt(pourFlow);
+  const edge = (y, side) => {
+    const f = clamp(y / Math.max(1, land), 0, 1);
+    return x + Math.sin(y * 0.02 - clock * 9) * 2.4 * f * G.scale + side * w * (1 - 0.45 * Math.sqrt(f));
+  };
+  c.save();
+  c.beginPath();
+  for (let i = 0; i <= 20; i++) c.lineTo(edge(land * i / 20, -1), land * i / 20);
+  for (let i = 20; i >= 0; i--) c.lineTo(edge(land * i / 20, 1), land * i / 20);
+  c.closePath();
+  c.fillStyle = pal.beerMid;
+  c.fill();
+  c.beginPath();
+  for (let i = 0; i <= 20; i++) c.lineTo(edge(land * i / 20, 0.3), land * i / 20);
+  c.strokeStyle = "rgba(255,255,255,.5)";
+  c.lineWidth = Math.max(1, w * 0.22);
+  c.stroke();
+  c.beginPath();
+  c.ellipse(x, land, w * 1.8, w * 0.7, 0, 0, TAU);
+  c.fillStyle = pal.foam;
+  c.fill();
+  c.restore();
 }
 
 function drawFoam(){
@@ -1456,6 +1520,8 @@ function paintRibbons(ctx, wantFar){
 function drawDetail(){
   ctxD.clearRect(0, 0, W, H);
   if (glassAway) return;
+
+  drawStream(ctxD);
 
   /* Head texture, kept inside the glass */
   if (level > 0.001 && foam.length){

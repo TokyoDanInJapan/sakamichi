@@ -55,7 +55,7 @@ If `loop.js` changes the order of its update calls, change `__frame` in
 | ---------------------------- | -------------------------------------------------------- |
 | `src/page.html`              | The page template for both renderers                     |
 | `src/page.css`, `src/page.js`| Shared styles, the wordmark, the beer card, the phone menu |
-| `src/sim/`                   | The simulation, in page order: `core`, `layout`, `surface`, `weep`, `particles`, `input`, `colour`, `tuning`, `controls` |
+| `src/sim/`                   | The simulation, in page order: `core`, `layout`, `surface`, `pour`, `weep`, `particles`, `input`, `colour`, `tuning`, `controls` |
 | `src/splash.js`              | Drops and puddles in front of the glass, drawn on a 2D canvas |
 | `src/loop.js`                | The frame loop, the quality control and the wiring of the panel's buttons |
 | `src/bar-wood.js`            | The timber texture for the bar                           |
@@ -194,6 +194,15 @@ and foam left on the glass dries as lacing. Every update is scaled by the
 frame time, so the pour moves the same on a 60 Hz and a 144 Hz display. While
 a card hides the glass, the simulation waits.
 
+**The pour.** The first pour falls as a stream, clouds the beer with fine gas
+and knocks up more head than the beer keeps. The beer then clears from the
+floor up and the head settles (`src/sim/pour.js`). Over the next minute the
+head ages: its bubbles merge, its top sinks unevenly and it loses some depth.
+The **Nitro cascade** slider (`cascade`) sends that gas down the glass in waves
+and makes it take longer to clear. The Stout preset uses it. Every beer in
+`beers.json` has it at 0, so give a beer its own `cascade` if it is served on
+nitro.
+
 **Camera.** One camera draws the whole scene. The rim and the base keep the
 openness of the reference photograph (`RIM_OPEN` and `BASE_OPEN`). The eye
 level and lens follow from where the layout puts the glass, so a phone and a
@@ -208,13 +217,15 @@ its height.
 1. A half-resolution density field for the head
 2. The beer, with Beer–Lambert colour, haze and caustics
 3. Bubbles and spray
-4. The head and then the glass
+4. The head, the falling stream and then the glass
 5. The room, with the bar's reflections
 
 The beer absorbs light along its path through the glass, so it is darkest
 through the middle and lighter at the walls and towards the base. A beer's
 `beerHex` is the colour seen through the middle of the glass at mid height.
-Below the surface the beer shows the logo on the wall mirrored, as a full
+The thick base turns the counter
+upside down, and a clear, pale beer throws a patch of light on it. Below the
+surface the beer shows the logo on the wall mirrored, as a full
 glass does.
 
 If WebGL2 is not available, the page opens the canvas version.

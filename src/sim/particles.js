@@ -34,7 +34,7 @@ function addBubble(x, y, r, z){
   const b = {
     x: clamp(x, G.cx - lim, G.cx + lim), y, z,
     r: r * (0.35 + cfg.bubbleSize / 100 * 0.85) * G.scale,
-    vx: 0, rise: rand(0.85, 1.35), ph: Math.random() * TAU, wob: rand(3, 12) * G.scale
+    vx: 0, hold: 0, rise: rand(0.85, 1.35), ph: Math.random() * TAU, wob: rand(3, 12) * G.scale
   };
   bubbles.push(b);
   return b;
@@ -87,6 +87,16 @@ function burstDrops(x, y, n){
    px) a stream's gas is spent as at the surface */
 const STREAM_SHARE = 0.8, STREAM_GAS = 2.4;
 let looseAcc = 0;                        /* loose bubbles owed, see updateBubbles */
+/* Bubbles clinging to the wall: how many form a second, how many may hold at
+   once, and for how long */
+const CLING_RATE = 4, CLING_MAX = 34;
+let clingAcc = 0;
+function clingBubble(r){
+  const y = lerp(restSurfaceY() + 24 * G.scale, G.inBottom - 4, Math.sqrt(Math.random()));
+  const z = rand(-0.95, 0.95);
+  const b = addBubble(G.cx + (Math.random() < 0.5 ? -1 : 1) * innerHalfAt(y), y, r, z);
+  if (b){ b.hold = rand(3, 12); b.wob *= 0.4; }
+}
 function updateBubbles(dt){
   const fizz = cfg.carbonation / 100;
   const pouring = level < targetLevel() - 0.01 ? 2.6 : 1;
@@ -98,7 +108,7 @@ function updateBubbles(dt){
          being further away */
       const back = (s.v || 0) * ryAt(G.inBottom) * innerHalfAt(G.inBottom);
       addBubble(G.cx + s.u + rand(-3, 3), G.inBottom + back - rand(1, 8),
-                (0.7 + 2.5 * Math.pow(Math.random(), 1.7)) * s.scale, s.v);
+                (0.5 + 1.6 * Math.pow(Math.random(), 1.7)) * s.scale, s.v);
     }
     /* A stream: fine bubbles leaving one point on the floor in a thin string,
        which is what carbonation looks like in a glass. They hardly wander or
@@ -124,6 +134,17 @@ function updateBubbles(dt){
     addBubble(G.cx + rand(-1, 1) * innerHalfAt(y) * 0.9 * reachAt(z), y, rand(0.5, 2.2), z);
   }
 
+  /* Some form on the wall and cling there, swelling until they are big enough to
+     let go. Most sit low in the glass, where the beer is freshest from the floor. */
+  clingAcc += dt * CLING_RATE * fizz;
+  while (clingAcc >= 1){
+    clingAcc -= 1;
+    let held = 0;
+    for (const b of bubbles) if (b.hold > 0) held++;
+    if (held >= CLING_MAX || bubbles.length >= capBubbles * STREAM_SHARE) continue;
+    clingBubble(rand(0.5, 0.9));
+  }
+
   /* No bubble meets the surface while lower than the front edge reaches anywhere,
      so most skip the lookup. yLo is the lowest column plus the deepest bulge
      there (the bore is widest at the highest column). */
@@ -135,11 +156,20 @@ function updateBubbles(dt){
   const bubbleDrag = decay(0.90, dt);
   for (let i = bubbles.length - 1; i >= 0; i--){
     const b = bubbles[i];
+    if (b.hold > 0){
+      b.hold -= dt;
+      b.r += dt * 0.09 * G.scale;
+      /* the wall is where it is; only a beer that has dropped below it lets it go */
+      if (b.y > surfaceAt(b.x) + 2) continue;
+      b.hold = 0;
+    }
     b.ph += dt * 3.4;
-    b.r += dt * (b.fine ? 0.04 : 0.16) * G.scale;
+    /* It takes up gas all the way, so it swells as it climbs, and the bigger it is
+       the faster it goes: a string starts close-set and draws out. */
+    b.r += dt * (b.fine ? 0.24 : 0.42) * G.scale;
     b.vx *= bubbleDrag;
     b.x += (b.vx + Math.sin(b.ph) * b.wob) * dt;
-    b.y -= (48 + b.r * 26 / G.scale) * b.rise * G.scale * dt;
+    b.y -= (26 + b.r * 34 / G.scale) * b.rise * G.scale * dt;
 
     /* Keep them inside the walls */
     const lim = Math.max(0, innerHalfAt(b.y) * reachAt(b.z) - b.r - 1);
@@ -421,6 +451,9 @@ function updateDew(dt){
    down. */
 const LACE_MAX = 320;
 let laceAcc = 0, laceLast = null;
+/* Foam dries on in garlands, not dots: each speck lands beside the last, along
+   a line that wanders up and down, until that strand ends and another starts. */
+let laceTh = 0, laceUp = 0, laceLeft = 0;
 function layLacing(dt){
   if (level <= 0.03 || !foam.length || !N || !hArr){ laceLast = null; return; }
   const rest = restSurfaceY();
@@ -431,7 +464,7 @@ function layLacing(dt){
   /* A glass standing still writes slowly. It must write something, the ring
      waiting under the head, but a high rate would use up the allowance hidden
      and leave a slosh nowhere to put its marks. */
-  laceAcc = Math.min(10, laceAcc + dt * (1.8 + drain * 0.6 + swing * 4));
+  laceAcc = Math.min(10, laceAcc + dt * (1.8 + drain * 1.6 + swing * 4));
 
   const band = Math.max(2, headBand());
   /* The lip, as an ellipse. Nothing sticks to the inside of a glass above it. */
@@ -444,12 +477,21 @@ function layLacing(dt){
     laceAcc -= 1;
     /* every x meets the wall at two places and foam clings to both, so the angle
        round the glass is free */
-    const th = rand(-Math.PI, Math.PI);
+    if (laceLeft-- <= 0){
+      laceTh = rand(-Math.PI, Math.PI);
+      laceUp = Math.pow(Math.random(), 0.4);
+      laceLeft = rand(6, 26);
+    }
+    laceTh += rand(0.025, 0.075);
+    if (laceTh > Math.PI) laceTh -= TAU;
+    laceUp = clamp(laceUp + rand(-0.10, 0.10), 0, 1);
+    const th = laceTh;
     const x = G.cx + innerHalfAt(rest) * Math.sin(th);
     /* Weighted to the top of the head, its high-water line. Spread evenly, a slosh
-       would lay most marks back inside the head and leave the wall above bare. */
-    const r = Math.max(1, rand(1.2, 2.8) * G.scale);
-    let h = surfaceAt(x) - band * Math.pow(Math.random(), 0.4);
+       would lay most marks back inside the head and leave the wall above bare
+       (laceUp starts there). */
+    const r = Math.max(1, rand(1.8, 4.6) * G.scale);
+    let h = surfaceAt(x) - band * laceUp;
 
     /* Brought back under the lip. A head proud of the rim is against no wall up
        there, and far-wall marks sit a rim's depth up the screen, so specks would
@@ -517,6 +559,7 @@ function settleStill(){
       if (b){ b.fine = s; b.wob = rand(0.4, 1.2) * G.scale; b.rise = rand(0.95, 1.12); }
     }
   }
+  for (let i = 0; i < CLING_MAX * 0.7 * Math.min(1, fizz); i++) clingBubble(rand(0.6, 1.4));
   const beads = Math.round(capDew * clamp(cfg.condensation / 100, 0, 2) * 0.7
                           * clamp(level / 0.8, 0, 1));
   for (let i = 0; i < beads; i++) addDew(rand(1.0, 3.2));

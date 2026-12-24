@@ -161,6 +161,9 @@ const gov = (() => {
 /* Lay the canvases out again and reset the governor. */
 function resizeNow(){
   R.resize();
+  /* a glass that moved was emptied of its bubbles and beads, and a still page
+     has nothing to bring them back */
+  if (poured && !cfg.running && !bubbles.length) settleStill();
   stale = true;
   gov.settle();
 }
@@ -201,6 +204,9 @@ function frame(now){
   /* Paused, the scene is still drawn when it changes and the first pour still
      runs to the line. */
   if (!cfg.running){
+    if (stopPour()) stale = true;
+    /* a beer with a deeper head stands lower, and nothing else here would say so */
+    if (level > targetLevel()){ level = targetLevel(); stale = true; }
     if (level < targetLevel() - 0.0005){
       updateLevel(Math.min(dt, 0.05));
       stale = true;
@@ -212,6 +218,7 @@ function frame(now){
   clock += real;
   trackPointer();
   updateLevel(dt);
+  updatePour(dt);
   stepWavesFor(dt);
   tiltNow += (tiltWant - tiltNow) * Math.min(1, dt * 6);
   pointerForces(dt);
@@ -239,6 +246,7 @@ document.querySelectorAll("[data-preset]").forEach(btn => {
     cfg.beerHex = null;
     Object.assign(cfg, PRESETS[btn.dataset.preset]);
     cfg.preset = btn.dataset.preset;
+    freshBeer(cfg);
     syncInputs();
     changed();
   });

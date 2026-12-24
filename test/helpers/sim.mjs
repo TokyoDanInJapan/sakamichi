@@ -74,6 +74,7 @@ function __frame(real){
   clock += real;
   trackPointer();
   updateLevel(dt);
+  updatePour(dt);
   stepWavesFor(dt);
   tiltNow += (tiltWant - tiltNow) * Math.min(1, dt * 6);
   pointerForces(dt);

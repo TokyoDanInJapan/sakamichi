@@ -28,6 +28,7 @@
     "carbonation": 105,
     "bubbleSize": 90,
     "bubbleBreak": 105,
+    "cascade": 0,
     "headDepth": 95,
     "foamChurn": 95,
     "weep": 85,
