@@ -432,13 +432,9 @@ vec4 beerAt(vec2 px){
     float la = logoA(rp) * step(0.001, uLogoOn) * abs(turn);
     beer *= 1.0 - la * 0.32 * (1.0 - uBeerSolid) * exp(-d * 0.005) * (1.0 - uHaze * 0.85);
 
-    /* The counter through the pour, with the same lens: it takes the light out of
-       the beer below where the counter meets the wall, and that line bows, as the
-       lens is strongest at the sides. */
-    float hz = floorHorizon() + 26.0 * uScale * nx * nx * nx * nx - 6.0 * uScale;
-    float below = smoothstep(-7.0 * uScale, 7.0 * uScale, px.y - hz);
-    beer *= 1.0 - below * (1.0 - uBeerSolid * 0.7) * (1.0 - uHaze * 0.9) * (uDark > 0.5 ? 0.10 : 0.24);
-    /* and at each side it gathers light from well round behind the glass: a bright
+    /* The counter is not drawn through the pour: where it meets the wall it made
+       a level step across a pale beer, which read as a fault. */
+    /* At each side the pour gathers light from well round behind the glass: a bright
        upright band, more of it on the light's side */
     float eb = (abs(nx) - 0.87) / 0.055;
     beer += uLightTint * through * exp(-eb * eb) * (uDark > 0.5 ? 0.10 : 0.17)
@@ -731,6 +727,13 @@ void main(){
     vec2 q = vec2((px.x - GCX) / bw, (px.y - GBOT) / max(ryB, 1.0));
     float in_ = px.y <= GBOT ? 1.0 - smoothstep(0.985, 1.0, abs(nb))
                              : 1.0 - smoothstep(0.985, 1.0, length(q));
+    /* It begins under the floor the beer stands on, which is an ellipse: begun on a
+       level row it showed through a pale beer as a line. In the wall beside the
+       floor nothing marks where it begins, so there it comes in gradually. */
+    float ihb = max(innerHalfAt(GINBOT), 1.0);
+    float nf = min(1.0, abs(px.x - GCX) / ihb);
+    float under = px.y - GINBOT - uRyKs.y * ihb * sqrt(1.0 - nf * nf);
+    in_ *= smoothstep(-1.0, mix(1.0, GBASE, smoothstep(0.94, 1.0, nf)), under);
     if (in_ > 0.0){
       float foot = GBOT + ryB * sqrt(max(0.0, 1.0 - min(1.0, nb * nb)));
       float dn = clamp((foot - px.y) / max(foot - GINBOT, 1.0), 0.0, 1.0);
