@@ -168,11 +168,11 @@ function paintRuns(ctx, thinCol, dry){
     if (dry ? !q.done : q.done && q.laid) continue;
     if (dry) q.laid = true;
     L.length = R.length = 0;
-    const n = q.pts.length;
+    const n = q.pts.length, end = filmEnd(q);
     let front = 0;
     for (let i = 0; i <= n; i++){
-      const h = i < n ? q.top + i * RUN_STEP * k : q.h, th = i < n ? q.pts[i] : q.th;
-      if (h > q.h) break;
+      const h = i < n ? q.top + i * RUN_STEP * k : end, th = i < n ? q.pts[i] : q.th;
+      if (h > end) break;
       const [x, y, c] = onWall(halfAt(h), h, th);
       if (c < 0.03) continue;                 /* round the back */
       const t = i / Math.max(1, n);

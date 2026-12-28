@@ -30,6 +30,19 @@ test("a hard slosh throws strands, runs down the glass and gathers at the foot",
   }
 });
 
+test("no trickle stops just short of the foot", () => {
+  let reached = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6]){
+    const { s } = slosh(60, seed);
+    s.frames(8, 60, () => {
+      const gaps = JSON.parse(s.run("JSON.stringify(runs.filter(q => q.done).map(q => (G.bottom - filmEnd(q)) / G.scale))"));
+      for (const g of gaps) assert.ok(g === 0 || g >= 24, `seed ${seed}: a film ends ${g} above the foot`);
+      reached += gaps.filter(g => g === 0).length;
+    });
+  }
+  assert.ok(reached > 0, "nothing reached the foot");
+});
+
 test("a spill dries up and leaves nothing behind", () => {
   const { s } = slosh();
   s.frames(130, 20);
