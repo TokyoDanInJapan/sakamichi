@@ -314,6 +314,76 @@ float headTopAt(float x, float lipCy, float rry, float bandPx){
 }
 `;
 
+/* The outline of the head's body. The foam pass fills it and the glass pass takes
+   the back of the glass away behind it. Both read it from here, because a glass
+   cut to any other outline leaves a black gap between the two. Needs GLSL_HEAD
+   before it. */
+const GLSL_HEAD_BODY = `
+/* Rounded intersection: min() with the corner filleted off at radius k. Two
+   bounds crossing at a sharp angle meet in a point, and a head has no points. */
+float smin(float a, float b, float k){
+  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+  return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+/* How far px is inside the side of the head, in page px */
+float headSide(vec2 px, float lipCy, float rry, float crestPx, float scale){
+  /* The side of the head: the bore below the lip, a cap of foam above. Chosen by
+     side of the lip, they met at the rim's widest point in a spike (a notch at
+     each side of a tall head), so a filleted min joins them. */
+  float ihLip = innerHalfAt(lipCy);
+  float up    = max(0.0, lipCy - px.y);
+  /* Above the lip a crown of foam sits on the mouth, as wide as the mouth at the
+     rim and closing to nothing at its top, sized to how far the head stands proud
+     (crestPx). Its curve must be level at both ends, or the outline breaks into a
+     ramp, a corner and a wall (a paper dome). */
+  float crest  = max(crestPx, 1.0);
+  float ct     = clamp(up / crest, 0.0, 1.0);
+  float domeHw = ihLip * sqrt(max(0.0, 1.0 - ct * ct));
+  /* Never inside the mouth's own ring: the rim is a circle seen at an angle, and
+     a dome inside it leaves a crescent of room showing (a nick at each shoulder). */
+  float mt     = clamp(up / max(1.0, rry), 0.0, 1.0);
+  float ringHw = ihLip * sqrt(max(0.0, 1.0 - mt * mt));
+  float capHw  = max(domeHw, ringHw);
+  /* The side is the inner wall itself, nothing added: pushed outward, the head
+     came out wider than the beer, with a step at the waterline. Below the lip the
+     cap is not a bound, since the cone holds the head: a cap left at the mouth's
+     width kept the fillet rounding against a bound that was not there, and the
+     head stood off the glass. The small fillet stays for the rim, where wall and
+     cap meet at a point. */
+  float capB  = capHw + max(0.0, px.y - lipCy) * 4.0;
+  return smin(innerHalfAt(px.y) - abs(px.x - GCX),
+                     capB - abs(px.x - GCX), 3.0 * scale);
+}
+/* How far px is inside the head, and dTop, how far it is below its top alone */
+float headInside(vec2 px, float lipCy, float rry, float bandPx, float scale, float headTop, float dWall, out float dTop){
+  /* The head's body: bounded above by its top and at the side by the wall, met
+     with a filleted min. The blob field is blurred and thresholded, so it cannot
+     hold a corner, and a plain step left a straight facet at each side. The top's
+     distance is taken across its slope, or a steep boundary reads as far away
+     when it is a pixel off. */
+  /* The top's slope, from the columns either side, not a screen derivative: at
+     the head's edge the quad's neighbours are off the glass, and one bad
+     derivative marks every pixel above the head as inside it. */
+  float gTop  = (headTopAt(px.x + 1.0, lipCy, rry, bandPx)
+               - headTopAt(px.x - 1.0, lipCy, rry, bandPx)) * 0.5;
+  dTop = (px.y - headTop) * inversesqrt(1.0 + gTop * gTop);
+  /* Over the lip a thrown head is rounded right off where its slope meets the crown.
+     Under it the wall holds the foam square. */
+  float thrown = smoothstep(0.0, 0.25, uStir);
+  float up    = max(0.0, lipCy - px.y);
+  float turn  = 3.0 * scale + uStir * 0.40 * GTH * smoothstep(0.0, 0.9, up / max(1.0, rry));
+  float inHead = smin(dTop, dWall, turn);
+  /* but never so far that the beer is bare: it is covered to its back edge, and a
+     little over */
+  float bed = px.y - (headSurfaceAt(px.x) - ellipseDy(px.x)) + 0.35 * bandPx;
+  /* (joined smoothly, or the two outlines cross in a nick) */
+  float cover = smin(bed, dWall, 3.0 * scale + 0.25 * uStir * bandPx);
+  inHead = mix(inHead, max(inHead, -smin(-inHead, -cover, 1.0 + 0.45 * bandPx)), thrown);
+  return inHead;
+}
+`;
+
 const VS_FULL = `#version 300 es
 void main(){
   vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
@@ -928,6 +998,7 @@ ${GLSL_GLASS}
 ${GLSL_NOISE}
 ${GLSL_CELLS}
 ${GLSL_HEAD}
+${GLSL_HEAD_BODY}
 uniform sampler2D uField;
 uniform float uTime, uRelief, uGloss, uBandPx, uCoarse, uScale;
 uniform float uCrest;        // how far the head stands above the lip, at its highest
@@ -940,13 +1011,6 @@ ${GLSL_CONTACT}
    thresholds and the relief below were set against a field that stops there */
 float fieldAt(vec2 p){ return min(texture(uField, vec2(p.x / uRes.x, 1.0 - p.y / uRes.y)).r, 1.0); }
 
-/* Rounded intersection: min() with the corner filleted off at radius k. Two
-   bounds crossing at a sharp angle meet in a point, and a head has no points. */
-float smin(float a, float b, float k){
-  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
-  return mix(b, a, h) - k * h * (1.0 - h);
-}
-
 
 void main(){
   vec2 px = fragPx();
@@ -957,32 +1021,8 @@ void main(){
   float rry   = GTH * GRYK;
   float lipCy = GTOP + rry;
   float headTop = headTopAt(px.x, lipCy, rry, uBandPx);
-  /* The side of the head: the bore below the lip, a cap of foam above. Chosen by
-     side of the lip, they met at the rim's widest point in a spike (a notch at
-     each side of a tall head), so a filleted min joins them. */
   float ihLip = innerHalfAt(lipCy);
-  float up    = max(0.0, lipCy - px.y);
-  /* Above the lip a crown of foam sits on the mouth, as wide as the mouth at the
-     rim and closing to nothing at its top, sized to how far the head stands proud
-     (uCrest). Its curve must be level at both ends, or the outline breaks into a
-     ramp, a corner and a wall (a paper dome). */
-  float crest  = max(uCrest, 1.0);
-  float ct     = clamp(up / crest, 0.0, 1.0);
-  float domeHw = ihLip * sqrt(max(0.0, 1.0 - ct * ct));
-  /* Never inside the mouth's own ring: the rim is a circle seen at an angle, and
-     a dome inside it leaves a crescent of room showing (a nick at each shoulder). */
-  float mt     = clamp(up / max(1.0, rry), 0.0, 1.0);
-  float ringHw = ihLip * sqrt(max(0.0, 1.0 - mt * mt));
-  float capHw  = max(domeHw, ringHw);
-  /* The side is the inner wall itself, nothing added: pushed outward, the head
-     came out wider than the beer, with a step at the waterline. Below the lip the
-     cap is not a bound, since the cone holds the head: a cap left at the mouth's
-     width kept the fillet rounding against a bound that was not there, and the
-     head stood off the glass. The small fillet stays for the rim, where wall and
-     cap meet at a point. */
-  float capB  = capHw + max(0.0, px.y - lipCy) * 4.0;
-  float dWall = smin(innerHalfAt(px.y) - abs(px.x - GCX),
-                     capB - abs(px.x - GCX), 3.0 * uScale);
+  float dWall = headSide(px, lipCy, rry, uCrest, uScale);
   /* The bottom of a glass is a disc: a head with almost no beer under it rests on
      the near half of the floor's ellipse, as the beer does. A level floor plane
      gives a straight line a glass with elliptical walls cannot show. */
@@ -1008,28 +1048,9 @@ void main(){
             + fieldAt(px + vec2(0.0,  r1)) + fieldAt(px + vec2(0.0, -r1))
             + fieldAt(px + vec2( r2,  r2)) + fieldAt(px + vec2(-r2, -r2))
             + fieldAt(px + vec2( r2, -r2)) + fieldAt(px + vec2(-r2,  r2))) * 0.125;
-  /* The head's body: bounded above by its top and at the side by the wall, met
-     with a filleted min. The blob field is blurred and thresholded, so it cannot
-     hold a corner, and a plain step left a straight facet at each side. The top's
-     distance is taken across its slope, or a steep boundary reads as far away
-     when it is a pixel off. */
-  /* The top's slope, from the columns either side, not a screen derivative: at
-     the head's edge the quad's neighbours are off the glass, and one bad
-     derivative marks every pixel above the head as inside it. */
-  float gTop  = (headTopAt(px.x + 1.0, lipCy, rry, uBandPx)
-               - headTopAt(px.x - 1.0, lipCy, rry, uBandPx)) * 0.5;
-  float dTop  = (px.y - headTop) * inversesqrt(1.0 + gTop * gTop);
-  /* Over the lip a thrown head is rounded right off where its slope meets the crown.
-     Under it the wall holds the foam square. */
+  float dTop;
+  float inHead = headInside(px, lipCy, rry, uBandPx, uScale, headTop, dWall, dTop);
   float thrown = smoothstep(0.0, 0.25, uStir);
-  float turn  = 3.0 * uScale + uStir * 0.40 * GTH * smoothstep(0.0, 0.9, up / max(1.0, rry));
-  float inHead = smin(dTop, dWall, turn);
-  /* but never so far that the beer is bare: it is covered to its back edge, and a
-     little over */
-  float bed = px.y - (headSurfaceAt(px.x) - ellipseDy(px.x)) + 0.35 * uBandPx;
-  /* (joined smoothly, or the two outlines cross in a nick) */
-  float cover = smin(bed, dWall, 3.0 * uScale + 0.25 * uStir * uBandPx);
-  inHead = mix(inHead, max(inHead, -smin(-inHead, -cover, 1.0 + 0.45 * uBandPx)), thrown);
   float body  = smoothstep(0.0, 2.0, inHead);
   float f = max(mix(fs, fb, 0.8), body);
   float grain = vnoise(px * 0.9 + vec2(uTime * 0.04, 0.0));
@@ -1134,8 +1155,9 @@ precision highp float;
 ${GLSL_GLASS}
 ${GLSL_NOISE}
 ${GLSL_HEAD}
+${GLSL_HEAD_BODY}
 uniform vec3 uEdge, uLight, uBeerGlow;
-uniform float uDark, uLightX, uLevel, uBandPx, uBeerSolid;
+uniform float uDark, uLightX, uLevel, uBandPx, uBeerSolid, uCrest, uScale;
 uniform sampler2D uField;    // the head's density, as FS_FOAM reads it
 /* How plainly the glass is drawn. The silhouette, tint, rim ellipses, lip light,
    wall lines, floor and standing ring fade together. The wall reflections and
@@ -1307,6 +1329,17 @@ void main(){
       headCov = smoothstep(headTop - 1.0, headTop + 2.0, px.y)
               * (1.0 - smoothstep(headBot - 0.8, headBot + 1.2, px.y));
   }
+  /* What the foam covers in the mouth, to its own rounded outline, and the lumps
+     that stand over it, cut back as the foam pass cuts them */
+  float foamCov = 0.0;
+  if (uLevel > 0.001 && px.y < rimTanY + rimRy){
+    float dTop, dWall = headSide(px, rimTanY, rimRy, uCrest, uScale);
+    float inHead = headInside(px, rimTanY, rimRy, uBandPx, uScale, headTop, dWall, dTop);
+    float fs = min(texture(uField, vec2(px.x / uRes.x, 1.0 - px.y / uRes.y)).r, 1.0);
+    float lumps = smoothstep(0.17, 0.24, fs)
+                * mix(1.0, smoothstep(0.0, 1.5, inHead + 4.0 * uScale * smoothstep(0.45, 1.0, fs)), smoothstep(0.0, 0.25, uStir));
+    foamCov = max(smoothstep(0.0, 1.0, inHead), lumps) * smoothstep(0.0, 1.5, dWall);
+  }
 
   float botD = abs(length(bcS) - 1.0) * bw;
   float botLine = (1.0 - smoothstep(0.0, w, botD)) * step(GBOT - 1.0, px.y);
@@ -1337,7 +1370,7 @@ void main(){
 
   /* Inside the ring of the mouth nothing stands between the eye and the head, in
      the near half as in the far: the tint stopped on a level line across it */
-  if (px.y >= rimTanY) a *= 1.0 - headCov * (1.0 - smoothstep(0.93, 0.97, length(ric)));
+  if (px.y >= rimTanY) a *= 1.0 - min(headCov, px.y < rimTanY + rimRy ? foamCov : 1.0) * (1.0 - smoothstep(0.93, 0.97, length(ric)));
 
   /* A head standing proud of the rim fills the mouth. Above the rim's plane the
      only glass left is the back of the lip and the top of the silhouette, both
@@ -1346,10 +1379,7 @@ void main(){
      foam and stays. The cut uses the head's own outline, the one the foam pass
      fills: a separate dome disagrees with the field at the walls and bit a dark
      comma out of the head at either side of the lip. */
-  if (px.y < rimTanY && uLevel > 0.001 && abs(px.x - GCX) <= innerHalfAt(rimTanY))
-    /* and the foam's own field, for the lumps that stand over that outline */
-    a *= 1.0 - max(smoothstep(headTop - 1.5, headTop + 0.5, px.y),
-                   smoothstep(0.17, 0.24, texture(uField, vec2(px.x / uRes.x, 1.0 - px.y / uRes.y)).r));
+  if (px.y < rimTanY) a *= 1.0 - foamCov;
 
   if (a <= 0.003) discard;
   frag = vec4(col, clamp(a, 0.0, 1.0));
@@ -2454,6 +2484,8 @@ function render(){
     gl.uniform1f(progGlass.u.uLightX, Math.cos(cfg.lightAngle * Math.PI / 180));
     gl.uniform1f(progGlass.u.uLevel, level);
     gl.uniform1f(progGlass.u.uBandPx, headBand());
+    gl.uniform1f(progGlass.u.uCrest, headCrest());
+    gl.uniform1f(progGlass.u.uScale, G.scale);
     gl.uniform1f(progGlass.u.uBeerSolid, beerSolid());
     gl.uniform1f(progGlass.u.uLine, glassLine());
     gl.enable(gl.BLEND);

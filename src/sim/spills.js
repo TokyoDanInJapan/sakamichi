@@ -164,7 +164,7 @@ function startRun(th, much){
     runs.splice(i, 1);
   }
   const top = lipY();
-  runs.push({th, top, h: top, r, vy: 0, lean: 0, hold: rand(0.05, 0.35), slow: rand(0.7, 1.3),
+  runs.push({th, top, h: top, r, vy: 0, lean: 0, hold: rand(0.05, 0.35), drag: 0, slow: rand(0.7, 1.3),
              pts: [th], wob: Math.random() * TAU, foot: false, done: false, wet: 1});
 }
 function updateLip(dt){
@@ -196,6 +196,7 @@ function updateLip(dt){
 /* ---- Trickles ---------------------------------------------------------------- */
 const RUN_STEP = 10;         /* house px between the points of a trail */
 const FILM_DRIES = 9;        /* seconds */
+const SPENT = 1.1;           /* house px: a bead this small has no more to give */
 const trailAt = (q, h) => {
   const i = Math.round((h - q.top) / (RUN_STEP * G.scale));
   return i >= 0 && i < q.pts.length ? q.pts[i] : null;
@@ -232,12 +233,14 @@ function updateRuns(dt){
         o.done = true;
       }
     }
-    /* It sticks and slips: a small one stops, and waits */
-    if (q.r < 3.4 && Math.random() < 1 - Math.exp(-(3.6 - q.r) * 0.7 * dt)){
-      q.hold = rand(0.12, 0.9); q.vy = 0; continue;
-    }
-    const top = (24 + 9 * q.r * q.r) * k * q.slow * ease;
-    q.vy += (top - q.vy) * toward(dt, 0.28);
+    /* A small one catches on the glass now and then and drops to a crawl, and one
+       nearly spent slows to nothing. It has weight, so it gathers and loses speed
+       gradually and never stops dead. */
+    if (q.drag > 0) q.drag -= dt;
+    else if (q.r < 3.4 && Math.random() < 1 - Math.exp(-(3.6 - q.r) * 0.35 * dt)) q.drag = rand(0.5, 1.3);
+    const left = nearFoot(q.h) ? 1 : clamp((q.r - SPENT) / 0.25, 0, 1);
+    const top = (24 + 9 * q.r * q.r) * k * q.slow * ease * (q.drag > 0 ? 0.2 : 1) * left;
+    q.vy += (top - q.vy) * toward(dt, 0.45);
     const step = q.vy * dt;
     q.h += step;
     q.lean = clamp(q.lean * Math.exp(-dt * 2.2) + rand(-1, 1) * Math.sqrt(dt) * 0.55, -0.28, 0.28);
@@ -249,7 +252,7 @@ function updateRuns(dt){
       if (d.gone || Math.abs(d.h - q.h) > (q.r + 2) * k + d.r) continue;
       if (Math.abs(d.th - q.th) * half < (q.r + 1) * k + d.r) d.gone = true;
     }
-    if (q.r < 1.1 && !nearFoot(q.h)) q.done = true;   /* spent, partway down */
+    if (q.r < SPENT + 0.25 && q.vy < 2.5 * k && !nearFoot(q.h)) q.done = true;   /* spent, partway down */
     else if (q.h >= G.bottom - q.r * k){
       q.h = G.bottom - q.r * k; q.foot = true; q.vy = 0; q.hold = rand(0.2, 0.5);   /* swells on the edge */
     }
