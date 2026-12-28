@@ -200,6 +200,12 @@ const trailAt = (q, h) => {
   const i = Math.round((h - q.top) / (RUN_STEP * G.scale));
   return i >= 0 && i < q.pts.length ? q.pts[i] : null;
 };
+/* One that has come this close to the foot always gets there: stopped just short,
+   its film would end in a gap above the bar. */
+const nearFoot = h => G.bottom - h < 24 * G.scale;
+/* Where the film of a trickle ends. At the foot the bead rests on the edge, so its
+   middle is a little up the glass, but the film goes all the way down. */
+const filmEnd = q => q.foot ? G.bottom : q.h;
 function updateRuns(dt){
   const k = G.scale;
   for (const q of runs){
@@ -221,7 +227,7 @@ function updateRuns(dt){
       const over = q.vy * dt / half * 0.55;
       q.th += clamp((t - q.th) * toward(dt, 0.25), -over, over);
       ease = 1.6;
-      if (!o.done && Math.abs(o.h - q.h) < (o.r + q.r) * k * 1.2){
+      if (!o.done && !nearFoot(Math.max(o.h, q.h)) && Math.abs(o.h - q.h) < (o.r + q.r) * k * 1.2){
         q.r = Math.min(5.5, Math.cbrt(q.r ** 3 + o.r ** 3));
         o.done = true;
       }
@@ -243,7 +249,7 @@ function updateRuns(dt){
       if (d.gone || Math.abs(d.h - q.h) > (q.r + 2) * k + d.r) continue;
       if (Math.abs(d.th - q.th) * half < (q.r + 1) * k + d.r) d.gone = true;
     }
-    if (q.r < 1.1) q.done = true;                 /* spent, partway down */
+    if (q.r < 1.1 && !nearFoot(q.h)) q.done = true;   /* spent, partway down */
     else if (q.h >= G.bottom - q.r * k){
       q.h = G.bottom - q.r * k; q.foot = true; q.vy = 0; q.hold = rand(0.2, 0.5);   /* swells on the edge */
     }
