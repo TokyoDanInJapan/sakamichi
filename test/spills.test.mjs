@@ -43,6 +43,27 @@ test("no trickle stops just short of the foot", () => {
   assert.ok(reached > 0, "nothing reached the foot");
 });
 
+test("a trickle gathers and loses speed gradually, and never stops and starts", () => {
+  const { s } = slosh();
+  s.run("var __was = new Map(), __stops = 0, __seen = 0, __jerk = 0, __end = 0");
+  s.frames(8, 60, () => s.run(`for (const q of runs){
+    const was = __was.get(q);
+    if (was && !was.done && !was.foot){
+      if (q.done && !q.foot && runs.every(o => o === q || Math.abs(o.h - q.h) > 20 * G.scale)) __end = Math.max(__end, was.vy / G.scale);
+      if (!q.done && !q.foot && was.h > q.top){
+        __seen++;
+        if (q.h <= was.h) __stops++;
+        __jerk = Math.max(__jerk, Math.abs(q.vy - was.vy) / G.scale);
+      }
+    }
+    __was.set(q, {h: q.h, vy: q.vy, done: q.done, foot: q.foot});
+  }`));
+  assert.ok(s.run("__seen") > 100, "nothing was running");
+  assert.equal(s.run("__stops"), 0, "stopped partway and set off again");
+  assert.ok(s.run("__jerk") < 20, `speed jumped by ${s.run("__jerk")} px/s in a frame`);
+  assert.ok(s.run("__end") < 6, `stopped dead from ${s.run("__end")} px/s`);
+});
+
 test("a spill dries up and leaves nothing behind", () => {
   const { s } = slosh();
   s.frames(130, 20);
